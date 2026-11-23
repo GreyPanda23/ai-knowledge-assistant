@@ -19,8 +19,12 @@ CHUNK_OVERLAP = 200      # characters shared between neighbouring chunks
 ROWS_PER_SECTION = 20    # spreadsheet rows grouped together before chunking
 
 # --- Retrieval ---
-TOP_K = 5                # how many chunks to send to the LLM per question
+# How many chunks to send to the LLM per question. Tested 3/4/5 on 12 questions: 3 was most
+# accurate (11/12). Extra loosely related chunks distract a 3B model (it started "calculating"
+# a target from unrelated numbers). A larger model may do better with 5.
+TOP_K = 3
 MIN_SCORE = 0.2          # drop chunks less similar than this (0-1) before asking the LLM
+HISTORY_TURNS = 2        # recent question/answer pairs used to understand follow-up questions
 
 # --- Summarise / Compare ---
 # Characters of document text per LLM call. ~8,000 chars is about 2,000 tokens, which leaves

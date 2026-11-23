@@ -28,8 +28,8 @@ def test_empty_store_returns_nothing(store):
 
 
 def test_index_folder_and_list(store, docs):
-    added = store.index_folder(docs)
-    assert added["sample.docx"] > 0
+    added, errors = store.index_folder(docs)
+    assert added["sample.docx"] > 0 and not errors
     assert set(store.list_documents()) == {
         "sample.pdf", "sample.docx", "sample.xlsx", "sample.csv", "sample.md", "sample.txt",
     }
@@ -90,3 +90,29 @@ def test_changing_index_version_triggers_reindex(store, docs, monkeypatch):
     assert store.add_file(docs / "sample.txt") == 0
     monkeypatch.setattr(config, "INDEX_VERSION", config.INDEX_VERSION + 1)
     assert store.add_file(docs / "sample.txt") == 1
+
+
+def test_file_without_text_raises_instead_of_silently_skipping(store, tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    from make_fixtures import make_pdf
+    make_pdf(tmp_path / "scanned.pdf", [""])
+    with pytest.raises(ValueError, match="no readable text"):
+        store.add_file(tmp_path / "scanned.pdf")
+
+
+def test_unreadable_update_keeps_previous_version(store, docs):
+    path = docs / "sample.docx"
+    store.add_file(path)
+    path.write_bytes(b"corrupted")
+    with pytest.raises(ValueError):
+        store.add_file(path)
+    assert store.list_documents()["sample.docx"] > 0      # old chunks still searchable
+
+
+def test_index_folder_reports_bad_files_and_continues(store, docs):
+    (docs / "broken.docx").write_bytes(b"nope")
+    (docs / "~$sample.docx").write_bytes(b"lock file")
+    added, errors = store.index_folder(docs)
+    assert "broken.docx" in errors and "~$sample.docx" not in errors
+    assert added["sample.txt"] == 1                       # other files still indexed

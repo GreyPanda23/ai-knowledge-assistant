@@ -6,32 +6,59 @@ summarise long files and compare what different files say, with a citation for e
 Everything runs **locally**: a local LLM through [Ollama](https://ollama.com) and a local
 vector database (ChromaDB). You don't need an API key and your files never leave your machine.
 
+## Features
+
+| Feature | What it does |
+|---|---|
+| **Read many formats** | PDF (per page), Word (per heading, including tables), Excel/CSV (rows labelled with their headers), TXT and Markdown |
+| **Ask questions** | Answers only from your documents and cites each fact as `[file, page/section/sheet]`. Says *"I couldn't find that in your documents"* instead of guessing. |
+| **Follow-up questions** | "And in 2024?" is rewritten to "What was Northwind's revenue in 2024?" before searching |
+| **Summarise** | Short (5 bullets) or detailed. Long documents use map-reduce so they fit the model. |
+| **Compare** | 2 or more documents on a topic: a table, similarities and side-by-side differences, plus sources |
+| **Private** | Local model, local database, Streamlit usage stats off |
+
 ## Using the app
 
-- **Sidebar:** upload files (or index the `samples/` folder), see what's indexed, remove files, and check the model status.
-- **💬 Chat:** ask a question. The answer streams in with citations; expand **Sources** to see the exact text the model read.
-- **📝 Summarise:** pick a document and choose a short (5 bullets) or detailed summary.
-- **⚖️ Compare:** pick 2 or more documents and a topic to get a table, similarities and differences.
+```bash
+.venv/bin/streamlit run app.py      # then open http://localhost:8501
+```
 
-Each question is answered on its own: the chat doesn't yet use earlier messages as context.
+- **Sidebar:** upload files (or index the `samples/` folder), see what's indexed, remove files, and check the model status.
+- **💬 Chat:** ask a question. The answer streams in with citations; expand **Sources** to see the exact text the model read (✅ marks the chunks it cited). For follow-ups, the rewritten search is shown under 🔎.
+- **📝 Summarise:** pick a document and choose Short or Detailed.
+- **⚖️ Compare:** pick 2 or more documents and a topic (or leave it blank for key facts and figures).
 
 ## How it works (RAG)
 
+The model has never seen your files. RAG (Retrieval-Augmented Generation) works like an
+open-book exam: find the relevant passages first, then have the model answer using only those.
+
 ```mermaid
 flowchart LR
-    A[Your files] --> B[Loaders<br/>text + page/sheet]
-    B --> C[Chunking<br/>overlapping pieces]
-    C --> D[Embeddings<br/>sentence-transformers]
-    D --> E[(ChromaDB)]
-    Q[Your question] --> F[Retrieve top-k chunks]
-    E --> F
-    F --> G[Local LLM<br/>Ollama llama3.2:3b]
-    G --> H[Answer + sources]
+    subgraph Prepare["Prepare (once per file)"]
+        A[Your files] --> B[Loaders<br/>text + page/section/sheet]
+        B --> C[Chunking<br/>~1000 chars, 200 overlap]
+        C --> D[Embeddings<br/>all-MiniLM-L6-v2]
+        D --> E[(ChromaDB<br/>chroma_db/)]
+    end
+    subgraph Answer["Answer (every question)"]
+        Q[Question] --> R{Follow-up?}
+        R -- yes --> W[Rewrite into a<br/>standalone question]
+        R -- no --> S
+        W --> S[Embed + find<br/>top 3 chunks]
+        E --> S
+        S --> P[Prompt: rules +<br/>chunks + question]
+        P --> L[Llama 3.2 3B<br/>via Ollama]
+        L --> O[Answer + citations]
+    end
 ```
+
+- **Summarise** reads *all* of a document's chunks: it writes notes on each batch (map), then combines them (reduce).
+- **Compare** searches *each* document separately, so one file can't crowd out the others.
 
 ## Setup
 
-Requirements: macOS/Linux, Python 3.12, [Ollama](https://ollama.com).
+Requirements: macOS or Linux, Python 3.12, [Ollama](https://ollama.com), about 4 GB of free disk.
 
 ```bash
 # 1. Local model
@@ -46,45 +73,75 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Try search from the terminal (indexes samples/ first)
-python -m assistant.vector_store "how many days of leave?"
-
-# 4. Ask a question (needs Ollama running)
-python -m assistant.qa "How many days of annual leave do employees get?"
-
-# 5. Summarise a document (short | detailed)
-python -m assistant.summarize employee_handbook.docx detailed
-
-# 6. Compare documents on a topic
-python -m assistant.compare "payment terms, termination" contract_alnoor_metals.docx contract_rheinmag.docx
-
-# 7. Check answer quality against samples/eval_questions.md
-python scripts/evaluate.py
-
-# 8. Run the app, then open http://localhost:8501
+# 3. Run the app
 streamlit run app.py
 ```
 
-Settings such as the model, chunk size and number of retrieved chunks are in `config.py`.
+### Command-line tools
+
+```bash
+python -m assistant.vector_store "how many days of leave?"          # search only (indexes samples/ first)
+python -m assistant.qa "How many days of annual leave do employees get?"
+python -m assistant.summarize employee_handbook.docx detailed
+python -m assistant.compare "payment terms, termination" contract_alnoor_metals.docx contract_rheinmag.docx
+python scripts/evaluate.py                                          # answer-quality check (needs samples/eval_questions.md)
+pytest                                                              # 69 tests, no Ollama needed
+```
+
+All settings (model, chunk size, chunks per question and so on) are in `config.py`.
+To try another local model: `ollama pull qwen2.5:3b`, set `LLM_MODEL` in `config.py`, then re-run `scripts/evaluate.py`.
 
 ## Project structure
 
 ```
-app.py                  Streamlit UI
-.streamlit/config.toml  Streamlit settings (usage stats off)
+app.py                  Streamlit UI (no logic, only calls assistant/)
 config.py               All settings
+.streamlit/config.toml  Streamlit settings (usage stats off, file watcher off)
 assistant/
-  loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD
-  chunking.py           Split text into overlapping chunks
-  vector_store.py       Embeddings + ChromaDB storage and search
-  llm.py                Local Ollama model wrapper
-  qa.py                 Question answering with citations
+  loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD into sections with locations
+  chunking.py           Split sections into overlapping chunks
+  vector_store.py       Embeddings + ChromaDB: add, skip unchanged, search, delete
+  llm.py                Ollama wrapper with clear fix-it errors
+  qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
-  compare.py            Cross-document comparison
-scripts/evaluate.py     Answer-quality check against eval questions
-tests/                  pytest tests (fixtures/ holds small sample files)
-samples/                Put your own test documents here (git-ignored)
+  compare.py            Per-document retrieval and comparison
+scripts/evaluate.py     Checks answers against expected values and sources
+tests/                  pytest + Streamlit AppTest (fake LLM, temporary database)
+samples/                Your test documents (git-ignored)
 ```
+
+## Results
+
+Measured on the Northwind sample documents with `llama3.2:3b` on an 8 GB Apple M1:
+
+| Check | Result |
+|---|---|
+| Direct questions (eval Q1–Q6, including the unanswerable "Who is the CEO?") | 6/6, about 3–6 s each |
+| Wider question set, 12 questions | 11/12 with 3 chunks; 10/12 with 4; 5 chunks also failed |
+| Summaries (Q7–Q8) and comparisons (Q9–Q11) | All facts and values correct (checked by hand) |
+| Follow-ups ("And in 2024?", "And for Al Noor?", topic switches) | Correct in testing |
+
+## What I learned about RAG
+
+1. **The answer is only as good as the search.** If the right chunk isn't retrieved, the model can't answer. Search *always* returns something, even for unanswerable questions, so the prompt must tell the model to refuse when the text doesn't contain the answer.
+2. **Chunks must make sense on their own.** Spreadsheet rows are stored as `Region: KSA | Revenue (AED m): 69`, not `KSA, 69`, because the header row usually ends up in a different chunk.
+3. **Tiny chunks cause hallucinations.** A title-only chunk ("Northwind Components - Employee Handbook") made the model invent a founding year, a CEO and a headquarters, because "Northwind" is also a famous Microsoft sample database. Merging heading-only sections into the next section fixed it.
+4. **More context isn't always better.** With 5 chunks, the 3B model "calculated" a 2026 target of 98 or 140 from unrelated numbers. With 3 chunks it read the correct 70. Retrieval depth is a trade-off between recall and noise, and it depends on the model.
+5. **Small models need short rules and examples.** Placeholder templates got copied literally (`(<file>)`), and numbered excerpt labels got cited as "Excerpt 1". Concrete examples (few-shot prompting) fixed follow-up rewriting.
+6. **Don't trust the model with what code can do.** Comparison sources are appended by code, a regular-expression check decides whether a question is a follow-up before the model rewrites it, and a fixed refusal sentence makes "not found" detectable.
+7. **Map-reduce needs a termination guarantee.** Notes can be longer than their input, so each reduce round is forced to at least halve the number of batches.
+8. **Measure, don't guess.** An eval script with expected answers caught regressions after every prompt or setting change.
+
+## Limitations
+
+- **Small model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
+- **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
+- **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
+- **Local only:** Streamlit Community Cloud can't run Ollama. Hosting it would need a cloud model (for example Groq or Gemini, both with free tiers).
+
+## Compare with Claude Projects
+
+As a comparison, create a Project in claude.ai, upload the same files, and paste the system prompt from `assistant/qa.py` into the Project instructions. That shows the difference between managed retrieval and the do-it-yourself RAG pipeline in this repo.
 
 ## Roadmap
 
@@ -94,4 +151,5 @@ samples/                Put your own test documents here (git-ignored)
 - [x] Phase 4: Q&A with citations
 - [x] Phase 5: Summarise and compare
 - [x] Phase 6: Streamlit UI
-- [ ] Phase 7: Polish, tests, docs
+- [x] Phase 7: Edge cases, follow-up questions, tests, docs
+- [ ] Ideas: OCR for scanned PDFs, a cloud-model option for hosting, hybrid keyword + vector search, re-ranking

@@ -22,6 +22,36 @@ from assistant.vector_store import SearchResult, VectorStore
 
 NOT_FOUND = "I couldn't find that in your documents."
 
+# Follow-up questions ("and in 2024?") can't be searched on their own, so we first ask the
+# model to rewrite them into a standalone question using the recent conversation.
+# Small models learn this much better from examples than from rules (few-shot prompting).
+# The examples use made-up companies so they can't leak into answers about your documents.
+CONDENSE_PROMPT = """Rewrite the user's latest question so it can be understood without the conversation.
+Keep any new details in the latest question (a new year, name or metric); they replace the earlier ones.
+If the latest question is already clear on its own, return it unchanged.
+Return ONLY the rewritten question. Do not answer it.
+
+Examples:
+Conversation: User: What was Acme's revenue in 2021?
+Latest question: And in 2020?
+Rewritten question: What was Acme's revenue in 2020?
+
+Conversation: User: What was Acme's revenue in 2020?
+Latest question: What about operating costs?
+Rewritten question: What were Acme's operating costs in 2020?
+
+Conversation: User: What is the notice period in the Zenith contract?
+Latest question: And for the Orbit contract?
+Rewritten question: What is the notice period in the Orbit contract?
+
+Conversation: User: What colour was chosen for the Model K logo?
+Latest question: Who chose it?
+Rewritten question: Who chose the colour for the Model K logo?
+
+Conversation: User: What is the refund policy?
+Latest question: How many vacation days do staff get?
+Rewritten question: How many vacation days do staff get?"""
+
 # Design notes:
 # - Small local models follow short, concrete rules better than long essays.
 # - Each excerpt is labelled with the exact citation text, so the model can copy it
@@ -31,10 +61,11 @@ SYSTEM_PROMPT = f"""You are a careful assistant that answers questions using ONL
 
 Rules:
 1. Use only facts stated in the excerpts. Do not use outside knowledge or guess.
-2. After every fact, copy its source label exactly as written, e.g. [report.pdf, page 2]. Do not change or shorten it.
+2. After every fact, add the label shown after "Source:" in square brackets, copied exactly. Do not change or shorten it.
 3. If the excerpts do not contain the answer, reply with exactly: {NOT_FOUND}
-4. If excerpts disagree, say so and cite both.
-5. Be concise: answer first, then any short supporting detail. Do not mention "excerpts"."""
+4. Copy numbers exactly as written. Do not calculate new numbers unless the question asks for a calculation.
+5. If excerpts disagree, say so and cite both.
+6. Be concise: answer first, then any short supporting detail. Do not mention "excerpts"."""
 
 
 @dataclass
@@ -42,6 +73,7 @@ class Answer:
     text: str
     sources: list[SearchResult] = field(default_factory=list)   # chunks the model was shown
     cited: list[str] = field(default_factory=list)              # citations that appear in the answer
+    query: str = ""                                             # the (possibly rewritten) question searched
 
     @property
     def found(self) -> bool:
@@ -75,6 +107,43 @@ def tidy(text: str) -> str:
     return re.sub(r"\[Source:\s*(\[[^\]]+\])\]", r"\1", text)
 
 
+FOLLOW_UP_STARTS = ("and ", "what about", "how about", "also ", "same ", "but ", "then ", "so ")
+REFERENCE_WORDS = {"it", "its", "this", "that", "these", "those", "they", "them", "their",
+                   "he", "she", "him", "her", "his", "there", "same", "above", "previous", "earlier"}
+
+
+def looks_like_follow_up(question: str) -> bool:
+    """Cheap check before asking the model to rewrite anything.
+
+    The 3B model sometimes "rewrites" a perfectly clear new question into the previous
+    topic, so we only rewrite questions that actually depend on the conversation.
+    """
+    q = question.strip().lower()
+    words = re.findall(r"[a-z']+", q)
+    return (q.startswith(FOLLOW_UP_STARTS)
+            or any(w in REFERENCE_WORDS for w in words)
+            or len(words) <= 3)
+
+
+def condense_question(question: str, history: list[tuple[str, str]] | None = None) -> str:
+    """Turn a follow-up into a standalone question. `history` is [(user, assistant), ...], oldest first.
+
+    Returns the question unchanged (no LLM call) when there's no history or it
+    doesn't look like a follow-up.
+    """
+    if not history or not looks_like_follow_up(question):
+        return question
+    recent = history[-config.HISTORY_TURNS:]
+    # Answers are trimmed: the rewrite needs the topic, not every detail.
+    convo = "\n".join(f"User: {q}\nAssistant: {a[:300]}" for q, a in recent)
+    rewritten = llm.chat(CONDENSE_PROMPT, f"Conversation:\n{convo}\n\nLatest question: {question}\n\nRewritten question:")
+    rewritten = rewritten.strip().splitlines()[0].strip(' "\'') if rewritten.strip() else ""
+    # Guard against the model answering instead of rewriting.
+    if not rewritten or len(rewritten) > 3 * len(question) + 150:
+        return question
+    return rewritten
+
+
 def retrieve_for(question: str, store: VectorStore, k: int = config.TOP_K,
                  sources: list[str] | None = None) -> list[SearchResult]:
     """Search, then drop chunks too dissimilar to be useful (less noise for a small model)."""
@@ -82,12 +151,14 @@ def retrieve_for(question: str, store: VectorStore, k: int = config.TOP_K,
 
 
 def answer_question(question: str, store: VectorStore, k: int = config.TOP_K,
-                    sources: list[str] | None = None) -> Answer:
-    results = retrieve_for(question, store, k, sources)
+                    sources: list[str] | None = None,
+                    history: list[tuple[str, str]] | None = None) -> Answer:
+    query = condense_question(question, history)
+    results = retrieve_for(query, store, k, sources)
     if not results:
-        return Answer(NOT_FOUND)   # nothing relevant: don't even ask the LLM
-    text = tidy(llm.chat(SYSTEM_PROMPT, build_prompt(question, results)))
-    return Answer(text, results, find_citations(text, results))
+        return Answer(NOT_FOUND, query=query)   # nothing relevant: don't even ask the LLM
+    text = tidy(llm.chat(SYSTEM_PROMPT, build_prompt(query, results)))
+    return Answer(text, results, find_citations(text, results), query)
 
 
 def stream_answer(question: str, store: VectorStore, k: int = config.TOP_K,

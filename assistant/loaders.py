@@ -30,6 +30,21 @@ class UnsupportedFileError(ValueError):
     pass
 
 
+class UnreadableFileError(ValueError):
+    """The file type is supported but its contents couldn't be read (corrupt, encrypted, ...)."""
+
+
+def is_indexable(path: Path) -> bool:
+    """Supported type, not on the ignore list, and not a hidden or temporary file.
+
+    Word/Excel create "~$name.docx" lock files while a document is open; they aren't real documents.
+    """
+    return (path.is_file()
+            and path.suffix.lower() in config.SUPPORTED_EXTENSIONS
+            and path.name not in config.IGNORE_FILES
+            and not path.name.startswith((".", "~$")))
+
+
 def load_file(path: str | Path) -> list[Section]:
     """Read any supported file and return its non-empty sections."""
     path = Path(path)
@@ -40,7 +55,10 @@ def load_file(path: str | Path) -> list[Section]:
             f"{path.name}: unsupported type '{ext}'. "
             f"Supported: {', '.join(sorted(config.SUPPORTED_EXTENSIONS))}"
         )
-    sections = loader(path)
+    try:
+        sections = loader(path)
+    except Exception as e:   # corrupt zip, encrypted PDF, bad CSV, ...
+        raise UnreadableFileError(f"{path.name}: couldn't read this file ({type(e).__name__}: {e})") from e
     return [s for s in sections if s.text.strip()]
 
 
@@ -48,7 +66,7 @@ def load_folder(folder: str | Path) -> list[Section]:
     """Load every supported file in a folder (not recursive)."""
     sections: list[Section] = []
     for path in sorted(Path(folder).iterdir()):
-        if path.suffix.lower() in config.SUPPORTED_EXTENSIONS and path.name not in config.IGNORE_FILES:
+        if is_indexable(path):
             sections.extend(load_file(path))
     return sections
 
@@ -141,8 +159,17 @@ def _load_csv(path: Path) -> list[Section]:
 
 # --- Text / Markdown ------------------------------------------------------
 
+def _read_text(path: Path) -> str:
+    """Read UTF-8, falling back to Windows-1252 (common for older notes) instead of garbling accents."""
+    data = path.read_bytes()
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
 def _load_txt(path: Path) -> list[Section]:
-    return [Section(path.read_text(encoding="utf-8", errors="replace"), path.name, "full text")]
+    return [Section(_read_text(path), path.name, "full text")]
 
 
 def _load_md(path: Path) -> list[Section]:
@@ -150,16 +177,18 @@ def _load_md(path: Path) -> list[Section]:
     sections = []
     heading = "start of document"
     lines: list[str] = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    def has_body(lines: list[str]) -> bool:
+        return any(l.strip() and not re.match(r"^#{1,6}\s", l) for l in lines)
+
+    for line in _read_text(path).splitlines():
         match = re.match(r"^#{1,6}\s+(.*)", line)
         if match:
-            body = [l for l in lines if l.strip() and not re.match(r"^#{1,6}\s", l)]
-            if body:   # same rule as Word: a heading with no text joins the next section
+            if has_body(lines):   # same rule as Word: a heading with no text joins the next section
                 sections.append(Section("\n".join(lines).strip(), path.name, f"section: {heading}"))
                 lines = []
             heading = match.group(1).strip()
         lines.append(line)
-    if any(l.strip() for l in lines):
+    if has_body(lines):
         sections.append(Section("\n".join(lines).strip(), path.name, f"section: {heading}"))
     return sections
 

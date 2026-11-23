@@ -24,7 +24,7 @@ from sentence_transformers import SentenceTransformer
 
 import config
 from assistant.chunking import Chunk, chunk_sections
-from assistant.loaders import load_file
+from assistant.loaders import is_indexable, load_file
 
 
 @dataclass
@@ -68,7 +68,8 @@ class VectorStore:
         """Index one file. Returns the number of chunks added (0 if unchanged).
 
         Documents are keyed by file name, so re-adding an edited file replaces
-        its old chunks instead of duplicating them.
+        its old chunks instead of duplicating them. Raises ValueError (or a subclass)
+        if the file can't be read or contains no text.
         """
         path = Path(path)
         digest = file_hash(path)
@@ -78,11 +79,11 @@ class VectorStore:
             # Skip only if the file AND the indexing logic are unchanged.
             if meta.get("file_hash") == digest and meta.get("index_version") == config.INDEX_VERSION:
                 return 0
-        self.delete_document(path.name)
-
-        chunks = chunk_sections(load_file(path))
+        chunks = chunk_sections(load_file(path))   # read before deleting, so a bad file keeps the old version
         if not chunks:
-            return 0
+            raise ValueError(f"{path.name}: no readable text found. If it's a scanned PDF or image, "
+                             "it needs OCR first (not supported yet).")
+        self.delete_document(path.name)
         self.collection.add(
             ids=[c.id for c in chunks],
             embeddings=embed([c.text for c in chunks]),
@@ -96,13 +97,20 @@ class VectorStore:
         )
         return len(chunks)
 
-    def index_folder(self, folder: str | Path = config.SAMPLES_DIR) -> dict[str, int]:
-        """Index every supported file in a folder. Returns {file name: chunks added}."""
-        results = {}
-        for path in sorted(Path(folder).iterdir()):
-            if path.suffix.lower() in config.SUPPORTED_EXTENSIONS and path.name not in config.IGNORE_FILES:
-                results[path.name] = self.add_file(path)
-        return results
+    def index_folder(self, folder: str | Path | None = None) -> tuple[dict[str, int], dict[str, str]]:
+        """Index every supported file in a folder (default: samples/).
+
+        Returns ({file name: chunks added}, {file name: error message}). One bad
+        file is reported instead of stopping the rest.
+        """
+        added, errors = {}, {}
+        for path in sorted(Path(folder or config.SAMPLES_DIR).iterdir()):
+            if is_indexable(path):
+                try:
+                    added[path.name] = self.add_file(path)
+                except ValueError as e:
+                    errors[path.name] = str(e)
+        return added, errors
 
     def delete_document(self, source: str) -> None:
         self.collection.delete(where={"source": source})
@@ -150,8 +158,10 @@ def _to_chunk(text: str, meta: dict) -> Chunk:
 
 if __name__ == "__main__":
     store = VectorStore()
-    added = store.index_folder()
+    added, errors = store.index_folder()
     print("Indexed:", {name: n for name, n in added.items() if n} or "nothing new (all files unchanged)")
+    for error in errors.values():
+        print("Skipped:", error)
     question = " ".join(sys.argv[1:]) or "How many days of annual leave do employees get?"
     print(f"\nQuery: {question}\n")
     for r in store.retrieve(question):

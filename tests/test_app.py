@@ -87,3 +87,24 @@ def test_model_unavailable_is_shown(monkeypatch):
     monkeypatch.setattr(llm, "check_ready", down)
     at = start()
     assert "brew services start ollama" in at.sidebar.error[0].value
+
+
+def test_follow_up_shows_rewritten_search(monkeypatch):
+    at = index_samples(start())
+    at.chat_input[0].set_value("How many leave days?").run()
+    monkeypatch.setattr(llm, "chat", lambda system, user: "How many leave days do managers get?")
+    at.chat_input[0].set_value("And for managers?").run()
+    assert not at.exception
+    assert any("Searched for: How many leave days do managers get?" in c.value for c in at.caption)
+
+
+def test_index_samples_reports_bad_files(tmp_path, monkeypatch):
+    import shutil
+    folder = tmp_path / "samples"
+    shutil.copytree(FIXTURES, folder)
+    (folder / "broken.docx").write_bytes(b"nope")
+    monkeypatch.setattr(config, "SAMPLES_DIR", folder)
+    at = index_samples(start())
+    assert not at.exception
+    assert any("broken.docx" in w.value for w in at.sidebar.warning)
+    assert "Indexed (6)" in [h.value for h in at.sidebar.subheader]

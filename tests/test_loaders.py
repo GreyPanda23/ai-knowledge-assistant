@@ -78,3 +78,32 @@ def test_heading_without_text_joins_next_section(tmp_path):
     [md] = load_file(tmp_path / "n.md")
     assert md.location == "section: Decisions"
     assert "# Meeting" in md.text
+
+
+def test_corrupt_file_gives_a_clear_error(tmp_path):
+    from assistant.loaders import UnreadableFileError
+    bad = tmp_path / "broken.docx"
+    bad.write_bytes(b"not really a docx")
+    with pytest.raises(UnreadableFileError, match="broken.docx: couldn't read"):
+        load_file(bad)
+
+
+def test_hidden_and_office_lock_files_are_skipped(tmp_path):
+    from assistant.loaders import is_indexable
+    for name in ["~$contract.docx", ".notes.txt", "eval_questions.md", "photo.png"]:
+        (tmp_path / name).write_text("x")
+        assert not is_indexable(tmp_path / name), name
+    (tmp_path / "real.txt").write_text("x")
+    assert is_indexable(tmp_path / "real.txt")
+
+
+def test_non_utf8_text_keeps_accents(tmp_path):
+    (tmp_path / "old.txt").write_bytes("café résumé".encode("cp1252"))
+    [section] = load_file(tmp_path / "old.txt")
+    assert section.text == "café résumé"
+
+
+def test_markdown_trailing_heading_without_text_is_dropped(tmp_path):
+    (tmp_path / "t.md").write_text("Body text.\n\n## Empty at end\n")
+    sections = load_file(tmp_path / "t.md")
+    assert [s.location for s in sections] == ["section: start of document"]

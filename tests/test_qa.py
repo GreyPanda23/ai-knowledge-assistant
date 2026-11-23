@@ -86,3 +86,50 @@ def test_check_ready_reports_how_to_fix(monkeypatch):
     monkeypatch.setattr(llm, "get_client", lambda: no_models)
     with pytest.raises(llm.OllamaUnavailable, match="ollama pull"):
         llm.check_ready()
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("And in 2024?", True),
+    ("What about net profit?", True),
+    ("Who decided it?", True),
+    ("Their address?", True),
+    ("How many days of annual leave do employees get?", False),
+    ("What is the 2026 revenue target for Oman?", False),
+])
+def test_looks_like_follow_up(question, expected):
+    assert qa.looks_like_follow_up(question) is expected
+
+
+def test_condense_skips_llm_without_history_or_for_standalone_questions(monkeypatch):
+    monkeypatch.setattr(llm, "chat", lambda *a: pytest.fail("LLM should not be called"))
+    assert qa.condense_question("And in 2024?", history=[]) == "And in 2024?"
+    history = [("What was revenue in 2025?", "AED 465 million")]
+    assert qa.condense_question("What is the leave policy for employees?", history) == \
+        "What is the leave policy for employees?"
+
+
+def test_condense_rewrites_follow_up_using_recent_history(monkeypatch):
+    seen = {}
+
+    def fake_chat(system, user):
+        seen["user"] = user
+        return '"What was revenue in 2024?"\nExtra explanation the model added.'
+
+    monkeypatch.setattr(llm, "chat", fake_chat)
+    history = [("Old question", "old answer")] * 5 + [("What was revenue in 2025?", "AED 465 million")]
+    assert qa.condense_question("And in 2024?", history) == "What was revenue in 2024?"   # quotes + extra lines stripped
+    assert seen["user"].count("User:") == qa.config.HISTORY_TURNS                       # only recent turns sent
+    assert "What was revenue in 2025?" in seen["user"]
+
+
+def test_condense_falls_back_if_model_answers_instead(monkeypatch):
+    monkeypatch.setattr(llm, "chat", lambda *a: "Revenue in 2024 was AED 412 million, " * 20)
+    assert qa.condense_question("And in 2024?", [("Revenue 2025?", "465")]) == "And in 2024?"
+
+
+def test_answer_question_uses_rewritten_query(store, monkeypatch):
+    replies = iter(["How many days of leave do employees get?", "25 days [sample.docx, section: Leave Policy]"])
+    monkeypatch.setattr(llm, "chat", lambda s, u: next(replies))
+    answer = qa.answer_question("And what about it?", store, history=[("Leave?", "Some answer")])
+    assert answer.query == "How many days of leave do employees get?"
+    assert answer.sources[0].chunk.source == "sample.docx"

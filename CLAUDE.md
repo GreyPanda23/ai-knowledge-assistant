@@ -9,6 +9,7 @@ and explain RAG concepts when making design choices.
 - Target machine: Apple M1, **8 GB RAM**. Keep memory use low: small embedding model, few chunks per prompt.
 - The model's context is about 8k tokens. Keep each prompt within budget: Q&A sends at most `config.TOP_K` chunks, Compare at most `config.COMPARE_MAX_CHUNKS`, and Summarise batches to `config.SUMMARY_BATCH_CHARS` (map-reduce).
 - Every answer must cite sources as `[filename, location]` (page / sheet+rows / section).
+- `TOP_K = 3` was chosen by measurement (more chunks distracted the 3B model). Re-run `scripts/evaluate.py` before changing it or the prompts.
 - If the documents don't contain the answer, say so. Never make one up.
 
 ## Conventions
@@ -32,4 +33,4 @@ and explain RAG concepts when making design choices.
 
 ## Build phases
 1. Scaffold (done) · 2. Loaders + chunking (done) · 3. Vector store + retrieval (done) ·
-4. Q&A with citations (done) · 5. Summarise + compare (done) · 6. Streamlit UI (done) · 7. Polish
+4. Q&A with citations (done) · 5. Summarise + compare (done) · 6. Streamlit UI (done) · 7. Polish (done)

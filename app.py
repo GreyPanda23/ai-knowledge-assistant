@@ -9,7 +9,7 @@ import config
 from assistant import llm
 from assistant.compare import compare_documents
 from assistant.loaders import UnsupportedFileError
-from assistant.qa import NOT_FOUND, find_citations, stream_answer, tidy
+from assistant.qa import NOT_FOUND, condense_question, find_citations, stream_answer, tidy
 from assistant.summarize import summarize_document
 from assistant.vector_store import VectorStore
 
@@ -78,9 +78,11 @@ with st.sidebar:
 
     if st.button("Index the samples/ folder", use_container_width=True):
         with st.spinner("Indexing samples…"):
-            added = store.index_folder(config.SAMPLES_DIR)
+            added, errors = store.index_folder(config.SAMPLES_DIR)
         new = sum(1 for n in added.values() if n)
         st.toast(f"{new} file(s) indexed" if new else "All sample files already up to date")
+        for error in errors.values():
+            st.warning(error)
 
     docs = store.list_documents()
     st.subheader(f"Indexed ({len(docs)})")
@@ -112,6 +114,8 @@ with chat_tab:
         st.info("Add some documents in the sidebar to get started.")
     for msg in state.messages:
         with st.chat_message(msg["role"]):
+            if msg.get("query"):
+                st.caption(f"🔎 Searched for: {msg['query']}")
             st.markdown(msg["content"])
             show_sources(msg.get("sources", []))
     if state.messages and st.button("Clear chat"):
@@ -120,12 +124,22 @@ with chat_tab:
 
     question = st.chat_input("Ask about your documents…", disabled=not docs or bool(problem))
     if question:
+        # Earlier (question, answer) pairs, so follow-ups like "and in 2024?" can be understood.
+        msgs = state.messages
+        history = [(msgs[i]["content"], msgs[i + 1]["content"])
+                   for i in range(0, len(msgs) - 1, 2)
+                   if msgs[i]["role"] == "user" and msgs[i + 1]["role"] == "assistant"]
         state.messages.append({"role": "user", "content": question})
         with st.chat_message("user"):
             st.markdown(question)
         with st.chat_message("assistant"):
+            query = None
             try:
-                results, pieces = stream_answer(question, store)
+                with st.spinner("Thinking…"):
+                    query = condense_question(question, history)
+                if query != question:
+                    st.caption(f"🔎 Searched for: {query}")
+                results, pieces = stream_answer(query, store)
                 text = tidy(st.write_stream(pieces))   # shows the answer word by word
             except llm.OllamaUnavailable as e:
                 results, text = [], f"⚠️ {e}"
@@ -139,7 +153,8 @@ with chat_tab:
             if text.strip() == NOT_FOUND:
                 st.caption("Tip: try rephrasing, or check that the right document is indexed.")
             show_sources(sources)
-        state.messages.append({"role": "assistant", "content": text, "sources": sources})
+        state.messages.append({"role": "assistant", "content": text, "sources": sources,
+                               "query": query if query and query != question else None})
 
 with summary_tab:
     if not docs:
