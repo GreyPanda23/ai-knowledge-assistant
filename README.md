@@ -37,7 +37,10 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Run (available from Phase 6)
+# 3. Try search from the terminal (indexes samples/ first)
+python -m assistant.vector_store "how many days of leave?"
+
+# 4. Run the app (available from Phase 6)
 streamlit run app.py
 ```
 
@@ -64,7 +67,7 @@ samples/                Put your own test documents here (git-ignored)
 
 - [x] Phase 1: Project scaffold
 - [x] Phase 2: Document loading and chunking
-- [ ] Phase 3: Vector store and retrieval
+- [x] Phase 3: Vector store and retrieval
 - [ ] Phase 4: Q&A with citations
 - [ ] Phase 5: Summarise and compare
 - [ ] Phase 6: Streamlit UI

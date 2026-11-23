@@ -1,8 +1,154 @@
 """Step 3 of RAG: embed chunks and store/search them in ChromaDB.
 
-- add_document(): embed chunks and save them (skips unchanged files via hash)
-- retrieve(query, k, filenames=None): return the most similar chunks
-- list_documents() / delete_document()
+How semantic search works:
+1. An embedding model turns text into a list of 384 numbers (a vector).
+   Texts with similar *meaning* get vectors that point in similar directions,
+   even when they share no words ("annual leave" vs "holiday allowance").
+2. We store one vector per chunk in ChromaDB, a local vector database.
+3. To search, we embed the question the same way and ask ChromaDB for the
+   chunks whose vectors are closest (cosine similarity).
 
-Implemented in Phase 3.
+Try it from the terminal:
+    .venv/bin/python -m assistant.vector_store "how many days of leave?"
 """
+
+import hashlib
+import sys
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+import chromadb
+from chromadb.config import Settings
+from sentence_transformers import SentenceTransformer
+
+import config
+from assistant.chunking import Chunk, chunk_sections
+from assistant.loaders import load_file
+
+
+@dataclass
+class SearchResult:
+    chunk: Chunk
+    score: float   # cosine similarity: 1.0 = same meaning, around 0 = unrelated
+
+
+@lru_cache(maxsize=1)
+def get_embedder() -> SentenceTransformer:
+    """Load the embedding model once and reuse it (loading takes a few seconds)."""
+    return SentenceTransformer(config.EMBEDDING_MODEL)
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    # normalize_embeddings=True makes vectors unit length, which is what cosine similarity expects.
+    return get_embedder().encode(texts, normalize_embeddings=True).tolist()
+
+
+def file_hash(path: str | Path) -> str:
+    """Fingerprint of a file's bytes, used to skip re-indexing unchanged files."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class VectorStore:
+    def __init__(self, persist_dir: str | Path = config.CHROMA_DIR,
+                 collection_name: str = config.COLLECTION_NAME):
+        # Telemetry off: nothing about your documents or usage leaves the machine.
+        client = chromadb.PersistentClient(
+            path=str(persist_dir), settings=Settings(anonymized_telemetry=False)
+        )
+        self.collection = client.get_or_create_collection(
+            collection_name,
+            configuration={"hnsw": {"space": "cosine"}},
+            embedding_function=None,   # we embed ourselves with sentence-transformers
+        )
+
+    # --- Adding and removing documents -----------------------------------
+
+    def add_file(self, path: str | Path, force: bool = False) -> int:
+        """Index one file. Returns the number of chunks added (0 if unchanged).
+
+        Documents are keyed by file name, so re-adding an edited file replaces
+        its old chunks instead of duplicating them.
+        """
+        path = Path(path)
+        digest = file_hash(path)
+        existing = self.collection.get(where={"source": path.name}, limit=1, include=["metadatas"])
+        if existing["ids"] and existing["metadatas"][0].get("file_hash") == digest and not force:
+            return 0
+        self.delete_document(path.name)
+
+        chunks = chunk_sections(load_file(path))
+        if not chunks:
+            return 0
+        self.collection.add(
+            ids=[c.id for c in chunks],
+            embeddings=embed([c.text for c in chunks]),
+            documents=[c.text for c in chunks],
+            metadatas=[
+                {"source": c.source, "location": c.location,
+                 "chunk_index": c.chunk_index, "file_hash": digest}
+                for c in chunks
+            ],
+        )
+        return len(chunks)
+
+    def index_folder(self, folder: str | Path = config.SAMPLES_DIR) -> dict[str, int]:
+        """Index every supported file in a folder. Returns {file name: chunks added}."""
+        results = {}
+        for path in sorted(Path(folder).iterdir()):
+            if path.suffix.lower() in config.SUPPORTED_EXTENSIONS and path.name not in config.IGNORE_FILES:
+                results[path.name] = self.add_file(path)
+        return results
+
+    def delete_document(self, source: str) -> None:
+        self.collection.delete(where={"source": source})
+
+    # --- Reading ----------------------------------------------------------
+
+    def list_documents(self) -> dict[str, int]:
+        """Return {file name: number of chunks} for everything indexed."""
+        counts: dict[str, int] = {}
+        for meta in self.collection.get(include=["metadatas"])["metadatas"]:
+            counts[meta["source"]] = counts.get(meta["source"], 0) + 1
+        return dict(sorted(counts.items()))
+
+    def get_document_chunks(self, source: str) -> list[Chunk]:
+        """All chunks of one file in reading order (used for summarising)."""
+        data = self.collection.get(where={"source": source}, include=["documents", "metadatas"])
+        chunks = [_to_chunk(doc, meta) for doc, meta in zip(data["documents"], data["metadatas"])]
+        return sorted(chunks, key=lambda c: c.chunk_index)
+
+    def retrieve(self, query: str, k: int = config.TOP_K,
+                 sources: list[str] | None = None) -> list[SearchResult]:
+        """Find the k chunks most similar in meaning to the query.
+
+        `sources` restricts the search to specific files, e.g. ["report.pdf"].
+        """
+        total = self.collection.count()
+        if total == 0 or not query.strip():
+            return []
+        where = {"source": {"$in": sources}} if sources else None
+        result = self.collection.query(
+            query_embeddings=embed([query]),
+            n_results=min(k, total),
+            where=where,
+            include=["documents", "metadatas", "distances"],
+        )
+        return [
+            SearchResult(_to_chunk(doc, meta), score=round(1 - dist, 3))  # cosine distance -> similarity
+            for doc, meta, dist in zip(result["documents"][0], result["metadatas"][0], result["distances"][0])
+        ]
+
+
+def _to_chunk(text: str, meta: dict) -> Chunk:
+    return Chunk(text, meta["source"], meta["location"], meta["chunk_index"])
+
+
+if __name__ == "__main__":
+    store = VectorStore()
+    added = store.index_folder()
+    print("Indexed:", {name: n for name, n in added.items() if n} or "nothing new (all files unchanged)")
+    question = " ".join(sys.argv[1:]) or "How many days of annual leave do employees get?"
+    print(f"\nQuery: {question}\n")
+    for r in store.retrieve(question):
+        print(f"  {r.score:.3f}  {r.chunk.citation}\n         {r.chunk.text[:100]!r}")
