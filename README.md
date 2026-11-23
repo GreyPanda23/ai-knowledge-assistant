@@ -63,7 +63,7 @@ samples/                Put your own test documents here (git-ignored)
 ## Roadmap
 
 - [x] Phase 1: Project scaffold
-- [ ] Phase 2: Document loading and chunking
+- [x] Phase 2: Document loading and chunking
 - [ ] Phase 3: Vector store and retrieval
 - [ ] Phase 4: Q&A with citations
 - [ ] Phase 5: Summarise and compare

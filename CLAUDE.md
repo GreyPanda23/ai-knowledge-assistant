@@ -21,9 +21,9 @@ and explain RAG concepts when making design choices.
 
 ## Commands
 - Install: `.venv/bin/pip install -r requirements.txt`
-- Test: `.venv/bin/pytest`
+- Test: `.venv/bin/pytest` (regenerate fixtures: `.venv/bin/python tests/make_fixtures.py`)
 - Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`)
 
 ## Build phases
-1. Scaffold (done) · 2. Loaders + chunking · 3. Vector store + retrieval ·
+1. Scaffold (done) · 2. Loaders + chunking (done) · 3. Vector store + retrieval ·
 4. Q&A with citations · 5. Summarise + compare · 6. Streamlit UI · 7. Polish

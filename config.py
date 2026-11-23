@@ -16,6 +16,7 @@ EMBEDDING_MODEL = "all-MiniLM-L6-v2"   # small, fast, runs on CPU
 # --- Chunking (how documents are split before indexing) ---
 CHUNK_SIZE = 1000        # characters per chunk
 CHUNK_OVERLAP = 200      # characters shared between neighbouring chunks
+ROWS_PER_SECTION = 20    # spreadsheet rows grouped together before chunking
 
 # --- Retrieval ---
 TOP_K = 5                # how many chunks to send to the LLM per question
@@ -26,3 +27,6 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 COLLECTION_NAME = "documents"
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"}
+SAMPLES_DIR = BASE_DIR / "samples"
+# Files never indexed (eval_questions.md holds the test answers; indexing it would be cheating)
+IGNORE_FILES = {"eval_questions.md", ".gitkeep"}

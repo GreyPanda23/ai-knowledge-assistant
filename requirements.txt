@@ -1,18 +1,20 @@
+# Versions pinned to what was tested on Python 3.12 (Apple M1).
+
 # UI
-streamlit
+streamlit==1.67.0
 
 # Local LLM (talks to the Ollama app running on this machine)
-ollama
+ollama==0.6.3
 
 # Retrieval (RAG): embeddings + vector database
-sentence-transformers
-chromadb
+sentence-transformers==6.3.0
+chromadb==1.5.9
 
 # Document loaders
-pypdf
-python-docx
-openpyxl
-pandas
+pypdf==7.1.1
+python-docx==1.2.0
+openpyxl==3.1.5
+pandas==3.1.1
 
 # Testing
-pytest
+pytest==9.2.0

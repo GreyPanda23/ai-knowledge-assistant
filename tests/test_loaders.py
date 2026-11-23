@@ -1,0 +1,62 @@
+from pathlib import Path
+
+import pytest
+
+from assistant.loaders import UnsupportedFileError, load_file, load_folder
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_pdf_one_section_per_page():
+    sections = load_file(FIXTURES / "sample.pdf")
+    assert [s.location for s in sections] == ["page 1", "page 2"]
+    assert "revenue" in sections[0].text
+    assert all(s.source == "sample.pdf" for s in sections)
+
+
+def test_docx_splits_on_headings_and_keeps_tables():
+    sections = load_file(FIXTURES / "sample.docx")
+    by_location = {s.location: s.text for s in sections}
+    assert "Intro paragraph" in by_location["section: Test Handbook"]
+    assert "25 days" in by_location["section: Leave Policy"]
+    assert "Phone | AED 200" in by_location["section: Allowances"]
+
+
+def test_xlsx_labels_rows_with_headers_and_skips_empty_sheets():
+    sections = load_file(FIXTURES / "sample.xlsx")
+    assert len(sections) == 1
+    assert sections[0].location == "sheet 'Sales', rows 2-4"
+    assert "Region: KSA | Revenue: 20" in sections[0].text
+
+
+def test_csv():
+    [section] = load_file(FIXTURES / "sample.csv")
+    assert section.location == "rows 2-3"
+    assert "Name: Ben | Score: 85" in section.text
+
+
+def test_markdown_splits_on_headings():
+    sections = load_file(FIXTURES / "sample.md")
+    assert [s.location for s in sections] == [
+        "section: start of document", "section: Goals", "section: Risks",
+    ]
+
+
+def test_txt():
+    [section] = load_file(FIXTURES / "sample.txt")
+    assert section.location == "full text"
+
+
+def test_unsupported_type(tmp_path):
+    bad = tmp_path / "image.png"
+    bad.write_bytes(b"x")
+    with pytest.raises(UnsupportedFileError):
+        load_file(bad)
+
+
+def test_load_folder_skips_ignored_and_unsupported(tmp_path):
+    (tmp_path / "notes.txt").write_text("hello")
+    (tmp_path / "eval_questions.md").write_text("# answers")
+    (tmp_path / "photo.png").write_bytes(b"x")
+    sections = load_folder(tmp_path)
+    assert [s.source for s in sections] == ["notes.txt"]
