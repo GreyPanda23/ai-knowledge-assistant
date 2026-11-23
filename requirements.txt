@@ -1,0 +1,18 @@
+# UI
+streamlit
+
+# Local LLM (talks to the Ollama app running on this machine)
+ollama
+
+# Retrieval (RAG): embeddings + vector database
+sentence-transformers
+chromadb
+
+# Document loaders
+pypdf
+python-docx
+openpyxl
+pandas
+
+# Testing
+pytest

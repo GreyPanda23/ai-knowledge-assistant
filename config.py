@@ -1,0 +1,28 @@
+"""Central settings. Change values here instead of hunting through the code."""
+
+from pathlib import Path
+
+BASE_DIR = Path(__file__).parent
+
+# --- Local LLM (Ollama) ---
+OLLAMA_HOST = "http://localhost:11434"
+LLM_MODEL = "llama3.2:3b"        # try "llama3.1:8b" on a machine with 16 GB+ RAM
+LLM_TEMPERATURE = 0.1            # low = stick closely to the documents
+LLM_CONTEXT_TOKENS = 8192        # how much text the model can see at once
+
+# --- Embeddings (turn text into vectors for similarity search) ---
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"   # small, fast, runs on CPU
+
+# --- Chunking (how documents are split before indexing) ---
+CHUNK_SIZE = 1000        # characters per chunk
+CHUNK_OVERLAP = 200      # characters shared between neighbouring chunks
+
+# --- Retrieval ---
+TOP_K = 5                # how many chunks to send to the LLM per question
+
+# --- Storage ---
+CHROMA_DIR = BASE_DIR / "chroma_db"
+UPLOAD_DIR = BASE_DIR / "uploads"
+COLLECTION_NAME = "documents"
+
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"}
