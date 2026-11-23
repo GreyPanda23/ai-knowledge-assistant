@@ -1,4 +1,184 @@
-"""Streamlit web app. Run with:  streamlit run app.py
+"""Streamlit web app. Run with:  .venv/bin/streamlit run app.py
 
-Implemented in Phase 6.
+UI only: all the logic lives in the assistant/ package.
 """
+
+import streamlit as st
+
+import config
+from assistant import llm
+from assistant.compare import compare_documents
+from assistant.loaders import UnsupportedFileError
+from assistant.qa import NOT_FOUND, find_citations, stream_answer, tidy
+from assistant.summarize import summarize_document
+from assistant.vector_store import VectorStore
+
+st.set_page_config(page_title="Knowledge Assistant", page_icon="📚", layout="wide")
+
+
+@st.cache_resource(show_spinner="Loading search index…")
+def get_store() -> VectorStore:
+    # Cached so the database and embedding model load once, not on every click.
+    return VectorStore(persist_dir=config.CHROMA_DIR)
+
+
+def ollama_status() -> str | None:
+    """Return an error message if the model can't be used, else None."""
+    try:
+        llm.check_ready()
+        return None
+    except llm.OllamaUnavailable as e:
+        return str(e)
+
+
+def show_sources(sources: list[dict]) -> None:
+    """Expandable list of the chunks the model was shown, with cited ones marked."""
+    if not sources:
+        return
+    with st.expander(f"Sources ({len(sources)})"):
+        for s in sources:
+            mark = "✅ cited" if s["cited"] else "· shown to model"
+            st.markdown(f"**{s['citation']}** · {mark} · similarity {s['score']:.2f}")
+            st.caption(s["text"][:600] + ("…" if len(s["text"]) > 600 else ""))
+
+
+store = get_store()
+state = st.session_state
+state.setdefault("messages", [])        # chat history: {"role", "content", "sources"}
+state.setdefault("uploader_key", 0)     # changing the key empties the uploader after indexing
+state.setdefault("summary", None)
+state.setdefault("comparison", None)
+
+# --- Sidebar: documents and model status ------------------------------------
+
+with st.sidebar:
+    st.header("📁 Documents")
+
+    uploads = st.file_uploader(
+        "Add files",
+        type=[ext.lstrip(".") for ext in sorted(config.SUPPORTED_EXTENSIONS)],
+        accept_multiple_files=True,
+        key=f"uploader_{state.uploader_key}",
+    )
+    if uploads:
+        config.UPLOAD_DIR.mkdir(exist_ok=True)
+        with st.spinner(f"Indexing {len(uploads)} file(s)…"):
+            for f in uploads:
+                path = config.UPLOAD_DIR / f.name
+                path.write_bytes(f.getvalue())
+                try:
+                    added = store.add_file(path)
+                    st.toast(f"{f.name}: {added} chunks added" if added else f"{f.name}: already up to date")
+                except (UnsupportedFileError, ValueError) as e:
+                    st.error(str(e))
+                except Exception as e:   # a corrupt file shouldn't crash the app
+                    st.error(f"Couldn't read {f.name}: {e}")
+        state.uploader_key += 1
+        st.rerun()
+
+    if st.button("Index the samples/ folder", use_container_width=True):
+        with st.spinner("Indexing samples…"):
+            added = store.index_folder(config.SAMPLES_DIR)
+        new = sum(1 for n in added.values() if n)
+        st.toast(f"{new} file(s) indexed" if new else "All sample files already up to date")
+
+    docs = store.list_documents()
+    st.subheader(f"Indexed ({len(docs)})")
+    if not docs:
+        st.caption("No documents yet. Upload files or index the samples folder.")
+    for name, chunks in docs.items():
+        col_name, col_delete = st.columns([5, 1])
+        col_name.markdown(f"{name}  \n<small>{chunks} chunk(s)</small>", unsafe_allow_html=True)
+        if col_delete.button("🗑", key=f"del_{name}", help=f"Remove {name} from the index"):
+            store.delete_document(name)
+            (config.UPLOAD_DIR / name).unlink(missing_ok=True)   # uploaded copies only; samples/ is left alone
+            st.rerun()
+
+    st.divider()
+    problem = ollama_status()
+    if problem:
+        st.error(f"Model unavailable\n\n{problem}")
+    else:
+        st.success(f"Model ready: {config.LLM_MODEL}")
+    st.caption("Everything runs locally. Your documents never leave this computer.")
+
+# --- Main area ---------------------------------------------------------------
+
+st.title("📚 Personal Knowledge Assistant")
+chat_tab, summary_tab, compare_tab = st.tabs(["💬 Chat", "📝 Summarise", "⚖️ Compare"])
+
+with chat_tab:
+    if not docs:
+        st.info("Add some documents in the sidebar to get started.")
+    for msg in state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            show_sources(msg.get("sources", []))
+    if state.messages and st.button("Clear chat"):
+        state.messages = []
+        st.rerun()
+
+    question = st.chat_input("Ask about your documents…", disabled=not docs or bool(problem))
+    if question:
+        state.messages.append({"role": "user", "content": question})
+        with st.chat_message("user"):
+            st.markdown(question)
+        with st.chat_message("assistant"):
+            try:
+                results, pieces = stream_answer(question, store)
+                text = tidy(st.write_stream(pieces))   # shows the answer word by word
+            except llm.OllamaUnavailable as e:
+                results, text = [], f"⚠️ {e}"
+                st.error(text)
+            cited = find_citations(text, results)
+            sources = [
+                {"citation": r.chunk.citation, "text": r.chunk.text, "score": r.score,
+                 "cited": r.chunk.citation in cited}
+                for r in results
+            ]
+            if text.strip() == NOT_FOUND:
+                st.caption("Tip: try rephrasing, or check that the right document is indexed.")
+            show_sources(sources)
+        state.messages.append({"role": "assistant", "content": text, "sources": sources})
+
+with summary_tab:
+    if not docs:
+        st.info("Add some documents in the sidebar to get started.")
+    else:
+        doc = st.selectbox("Document", list(docs))
+        style = st.segmented_control("Length", ["short", "detailed"], default="short",
+                                     format_func=str.capitalize)
+        if st.button("Summarise", type="primary", disabled=bool(problem)):
+            with st.status("Summarising…", expanded=True) as status:
+                try:
+                    result = summarize_document(doc, store, style or "short", on_progress=status.write)
+                    state.summary = {"doc": doc, "text": result.text, "calls": result.llm_calls,
+                                     "chunks": len(result.chunks)}
+                    status.update(label="Done", state="complete", expanded=False)
+                except (llm.OllamaUnavailable, ValueError) as e:
+                    status.update(label="Failed", state="error")
+                    st.error(str(e))
+        if state.summary:
+            s = state.summary
+            st.subheader(s["doc"])
+            st.markdown(s["text"])
+            st.caption(f"{s['chunks']} chunk(s) read · {s['calls']} model call(s)")
+
+with compare_tab:
+    if len(docs) < 2:
+        st.info("Index at least two documents to compare them.")
+    else:
+        chosen = st.multiselect("Documents (2 or more)", list(docs))
+        topic = st.text_input("Compare on", placeholder="e.g. payment terms, penalties, termination "
+                                                       "(leave blank for key facts and figures)")
+        if st.button("Compare", type="primary", disabled=len(chosen) < 2 or bool(problem)):
+            with st.spinner("Comparing…"):
+                try:
+                    result = compare_documents(chosen, store, topic)
+                    state.comparison = {"docs": chosen, "topic": result.topic, "text": result.text}
+                except (llm.OllamaUnavailable, ValueError) as e:
+                    st.error(str(e))
+        if state.comparison:
+            c = state.comparison
+            st.caption(f"Comparing {', '.join(c['docs'])} on: {c['topic']}")
+            st.markdown(c["text"])

@@ -1,0 +1,89 @@
+"""UI tests with Streamlit's AppTest. Uses a fake LLM and a temporary database,
+so they don't need Ollama and never touch ./chroma_db."""
+
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+import config
+from assistant import llm
+
+FIXTURES = Path(__file__).parent / "fixtures"
+APP = str(Path(__file__).parent.parent / "app.py")
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CHROMA_DIR", tmp_path / "db")
+    monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(config, "SAMPLES_DIR", FIXTURES)
+    monkeypatch.setattr(llm, "check_ready", lambda: None)
+    monkeypatch.setattr(llm, "chat", lambda system, user: "- Leave is 25 days [sample.docx, section: Leave Policy]")
+    monkeypatch.setattr(llm, "chat_stream",
+                        lambda system, user: iter(["Employees get 25 days ", "[sample.docx, section: Leave Policy]."]))
+    st.cache_resource.clear()   # the cached VectorStore must pick up the temp CHROMA_DIR
+    yield
+    st.cache_resource.clear()
+
+
+def start() -> AppTest:
+    return AppTest.from_file(APP, default_timeout=60).run()
+
+
+def index_samples(at: AppTest) -> AppTest:
+    next(b for b in at.sidebar.button if b.label == "Index the samples/ folder").click().run()
+    return at
+
+
+def test_empty_state_prompts_for_documents():
+    at = start()
+    assert not at.exception
+    assert "No documents yet" in at.sidebar.caption[0].value
+    assert at.chat_input[0].disabled
+
+
+def test_index_samples_lists_documents():
+    at = index_samples(start())
+    assert not at.exception
+    assert "Indexed (6)" in [h.value for h in at.sidebar.subheader]
+
+
+def test_chat_answer_with_cited_sources():
+    at = index_samples(start())
+    at.chat_input[0].set_value("How many leave days?").run()
+    assert not at.exception
+    assert "25 days" in at.chat_message[1].markdown[0].value
+    assert any("[sample.docx, section: Leave Policy]** · ✅ cited" in m.value for m in at.markdown)
+
+
+def test_summarise_tab():
+    at = index_samples(start())
+    at.selectbox[0].select("sample.docx").run()
+    next(b for b in at.button if b.label == "Summarise").click().run()
+    assert not at.exception
+    assert any("Leave is 25 days" in m.value for m in at.markdown)
+
+
+def test_compare_tab():
+    at = index_samples(start())
+    at.multiselect[0].select("sample.docx").select("sample.md").run()
+    next(b for b in at.button if b.label == "Compare").click().run()
+    assert not at.exception
+    assert any("### Sources" in m.value for m in at.markdown)
+
+
+def test_delete_document():
+    at = index_samples(start())
+    next(b for b in at.sidebar.button if b.key == "del_sample.pdf").click().run()
+    assert "Indexed (5)" in [h.value for h in at.sidebar.subheader]
+
+
+def test_model_unavailable_is_shown(monkeypatch):
+    def down():
+        raise llm.OllamaUnavailable("Ollama is not running. Start it with:  brew services start ollama")
+
+    monkeypatch.setattr(llm, "check_ready", down)
+    at = start()
+    assert "brew services start ollama" in at.sidebar.error[0].value

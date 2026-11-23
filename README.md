@@ -6,6 +6,15 @@ summarise long files and compare what different files say, with a citation for e
 Everything runs **locally**: a local LLM through [Ollama](https://ollama.com) and a local
 vector database (ChromaDB). You don't need an API key and your files never leave your machine.
 
+## Using the app
+
+- **Sidebar:** upload files (or index the `samples/` folder), see what's indexed, remove files, and check the model status.
+- **💬 Chat:** ask a question. The answer streams in with citations; expand **Sources** to see the exact text the model read.
+- **📝 Summarise:** pick a document and choose a short (5 bullets) or detailed summary.
+- **⚖️ Compare:** pick 2 or more documents and a topic to get a table, similarities and differences.
+
+Each question is answered on its own: the chat doesn't yet use earlier messages as context.
+
 ## How it works (RAG)
 
 ```mermaid
@@ -52,7 +61,7 @@ python -m assistant.compare "payment terms, termination" contract_alnoor_metals.
 # 7. Check answer quality against samples/eval_questions.md
 python scripts/evaluate.py
 
-# 8. Run the app (available from Phase 6)
+# 8. Run the app, then open http://localhost:8501
 streamlit run app.py
 ```
 
@@ -62,6 +71,7 @@ Settings such as the model, chunk size and number of retrieved chunks are in `co
 
 ```
 app.py                  Streamlit UI
+.streamlit/config.toml  Streamlit settings (usage stats off)
 config.py               All settings
 assistant/
   loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD
@@ -83,5 +93,5 @@ samples/                Put your own test documents here (git-ignored)
 - [x] Phase 3: Vector store and retrieval
 - [x] Phase 4: Q&A with citations
 - [x] Phase 5: Summarise and compare
-- [ ] Phase 6: Streamlit UI
+- [x] Phase 6: Streamlit UI
 - [ ] Phase 7: Polish, tests, docs

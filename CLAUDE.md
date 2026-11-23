@@ -16,7 +16,7 @@ and explain RAG concepts when making design choices.
 - All settings live in `config.py`. Don't hard-code model names, paths or sizes elsewhere.
 - Modules in `assistant/` hold the logic; `app.py` is UI only.
 - Short docstrings plus comments that explain *why*. Type hints on public functions.
-- Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat`.
+- Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat` / `llm.chat_stream`. UI tests use Streamlit `AppTest` with temp `CHROMA_DIR`/`UPLOAD_DIR`.
 - Bump `config.INDEX_VERSION` whenever loading/chunking output changes, so existing indexes rebuild.
 - Never commit `chroma_db/`, `uploads/` or real documents in `samples/`.
 
@@ -28,8 +28,8 @@ and explain RAG concepts when making design choices.
 - Summarise: `.venv/bin/python -m assistant.summarize <file> [short|detailed]`
 - Compare: `.venv/bin/python -m assistant.compare "topic" <file1> <file2> ...`
 - Eval (needs Ollama): `.venv/bin/python scripts/evaluate.py`. Re-run after any prompt/retrieval change
-- Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`)
+- Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`). The file watcher is off (PyTorch conflict), so restart after code edits.
 
 ## Build phases
 1. Scaffold (done) · 2. Loaders + chunking (done) · 3. Vector store + retrieval (done) ·
-4. Q&A with citations (done) · 5. Summarise + compare (done) · 6. Streamlit UI · 7. Polish
+4. Q&A with citations (done) · 5. Summarise + compare (done) · 6. Streamlit UI (done) · 7. Polish

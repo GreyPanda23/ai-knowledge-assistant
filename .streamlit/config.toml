@@ -1,0 +1,8 @@
+[browser]
+# Privacy: don't send usage statistics to Streamlit.
+gatherUsageStats = false
+
+[server]
+# Streamlit's file watcher scans imported packages and trips over PyTorch internals.
+# Turning it off avoids noisy errors; restart the app after editing code.
+fileWatcherType = "none"
