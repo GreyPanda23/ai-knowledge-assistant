@@ -40,7 +40,13 @@ pip install -r requirements.txt
 # 3. Try search from the terminal (indexes samples/ first)
 python -m assistant.vector_store "how many days of leave?"
 
-# 4. Run the app (available from Phase 6)
+# 4. Ask a question (needs Ollama running)
+python -m assistant.qa "How many days of annual leave do employees get?"
+
+# 5. Check answer quality against samples/eval_questions.md
+python scripts/evaluate.py
+
+# 6. Run the app (available from Phase 6)
 streamlit run app.py
 ```
 
@@ -59,6 +65,7 @@ assistant/
   qa.py                 Question answering with citations
   summarize.py          Map-reduce summarisation
   compare.py            Cross-document comparison
+scripts/evaluate.py     Answer-quality check against eval questions
 tests/                  pytest tests (fixtures/ holds small sample files)
 samples/                Put your own test documents here (git-ignored)
 ```
@@ -68,7 +75,7 @@ samples/                Put your own test documents here (git-ignored)
 - [x] Phase 1: Project scaffold
 - [x] Phase 2: Document loading and chunking
 - [x] Phase 3: Vector store and retrieval
-- [ ] Phase 4: Q&A with citations
+- [x] Phase 4: Q&A with citations
 - [ ] Phase 5: Summarise and compare
 - [ ] Phase 6: Streamlit UI
 - [ ] Phase 7: Polish, tests, docs

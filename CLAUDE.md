@@ -16,15 +16,17 @@ and explain RAG concepts when making design choices.
 - All settings live in `config.py`. Don't hard-code model names, paths or sizes elsewhere.
 - Modules in `assistant/` hold the logic; `app.py` is UI only.
 - Short docstrings plus comments that explain *why*. Type hints on public functions.
-- Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`.
+- Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat`.
 - Never commit `chroma_db/`, `uploads/` or real documents in `samples/`.
 
 ## Commands
 - Install: `.venv/bin/pip install -r requirements.txt`
 - Test: `.venv/bin/pytest` (regenerate fixtures: `.venv/bin/python tests/make_fixtures.py`)
 - Try search: `.venv/bin/python -m assistant.vector_store "question"`
+- Ask: `.venv/bin/python -m assistant.qa "question"`
+- Eval (needs Ollama): `.venv/bin/python scripts/evaluate.py`. Re-run after any prompt/retrieval change
 - Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`)
 
 ## Build phases
 1. Scaffold (done) · 2. Loaders + chunking (done) · 3. Vector store + retrieval (done) ·
-4. Q&A with citations · 5. Summarise + compare · 6. Streamlit UI · 7. Polish
+4. Q&A with citations (done) · 5. Summarise + compare · 6. Streamlit UI · 7. Polish

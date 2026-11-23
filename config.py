@@ -20,6 +20,7 @@ ROWS_PER_SECTION = 20    # spreadsheet rows grouped together before chunking
 
 # --- Retrieval ---
 TOP_K = 5                # how many chunks to send to the LLM per question
+MIN_SCORE = 0.2          # drop chunks less similar than this (0-1) before asking the LLM
 
 # --- Storage ---
 CHROMA_DIR = BASE_DIR / "chroma_db"
