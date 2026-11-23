@@ -22,10 +22,18 @@ ROWS_PER_SECTION = 20    # spreadsheet rows grouped together before chunking
 TOP_K = 5                # how many chunks to send to the LLM per question
 MIN_SCORE = 0.2          # drop chunks less similar than this (0-1) before asking the LLM
 
+# --- Summarise / Compare ---
+# Characters of document text per LLM call. ~8,000 chars is about 2,000 tokens, which leaves
+# plenty of the 8k-token context for instructions and the model's reply.
+SUMMARY_BATCH_CHARS = 8000
+COMPARE_MAX_CHUNKS = 8   # total chunks across all compared documents (split equally)
+
 # --- Storage ---
 CHROMA_DIR = BASE_DIR / "chroma_db"
 UPLOAD_DIR = BASE_DIR / "uploads"
 COLLECTION_NAME = "documents"
+# Bump this whenever loading/chunking logic changes: every file is then re-indexed.
+INDEX_VERSION = 2
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"}
 SAMPLES_DIR = BASE_DIR / "samples"

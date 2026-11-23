@@ -72,7 +72,10 @@ def _load_docx(path: Path) -> list[Section]:
     lines: list[str] = []
 
     def flush():
-        if lines:
+        # A heading with no text under it (e.g. the document title) isn't flushed on its own:
+        # it stays in `lines` and becomes part of the next section. Tiny chunks with no facts
+        # tempt the model to fill the gap from memory.
+        if lines and lines != [heading]:
             sections.append(Section("\n".join(lines), path.name, f"section: {heading}"))
             lines.clear()
 
@@ -150,9 +153,11 @@ def _load_md(path: Path) -> list[Section]:
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         match = re.match(r"^#{1,6}\s+(.*)", line)
         if match:
-            if any(l.strip() for l in lines):
+            body = [l for l in lines if l.strip() and not re.match(r"^#{1,6}\s", l)]
+            if body:   # same rule as Word: a heading with no text joins the next section
                 sections.append(Section("\n".join(lines).strip(), path.name, f"section: {heading}"))
-            heading, lines = match.group(1).strip(), []
+                lines = []
+            heading = match.group(1).strip()
         lines.append(line)
     if any(l.strip() for l in lines):
         sections.append(Section("\n".join(lines).strip(), path.name, f"section: {heading}"))

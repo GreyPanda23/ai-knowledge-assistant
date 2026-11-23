@@ -60,3 +60,21 @@ def test_load_folder_skips_ignored_and_unsupported(tmp_path):
     (tmp_path / "photo.png").write_bytes(b"x")
     sections = load_folder(tmp_path)
     assert [s.source for s in sections] == ["notes.txt"]
+
+
+def test_heading_without_text_joins_next_section(tmp_path):
+    # A title-only chunk carries no facts and tempted the model to invent some, so it's merged.
+    from docx import Document
+    doc = Document()
+    doc.add_heading("Company Handbook", level=0)
+    doc.add_heading("Leave", level=1)
+    doc.add_paragraph("30 days.")
+    doc.save(tmp_path / "h.docx")
+    [section] = load_file(tmp_path / "h.docx")
+    assert section.location == "section: Leave"
+    assert section.text.startswith("Company Handbook")
+
+    (tmp_path / "n.md").write_text("# Meeting\n\n## Decisions\n- Ship it.\n")
+    [md] = load_file(tmp_path / "n.md")
+    assert md.location == "section: Decisions"
+    assert "# Meeting" in md.text

@@ -82,3 +82,11 @@ def test_store_persists_between_sessions(tmp_path, docs):
     VectorStore(persist_dir=tmp_path / "db").add_file(docs / "sample.md")
     reopened = VectorStore(persist_dir=tmp_path / "db")
     assert reopened.list_documents() == {"sample.md": 3}
+
+
+def test_changing_index_version_triggers_reindex(store, docs, monkeypatch):
+    import config
+    store.add_file(docs / "sample.txt")
+    assert store.add_file(docs / "sample.txt") == 0
+    monkeypatch.setattr(config, "INDEX_VERSION", config.INDEX_VERSION + 1)
+    assert store.add_file(docs / "sample.txt") == 1

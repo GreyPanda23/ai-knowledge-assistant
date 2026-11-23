@@ -73,8 +73,11 @@ class VectorStore:
         path = Path(path)
         digest = file_hash(path)
         existing = self.collection.get(where={"source": path.name}, limit=1, include=["metadatas"])
-        if existing["ids"] and existing["metadatas"][0].get("file_hash") == digest and not force:
-            return 0
+        if existing["ids"] and not force:
+            meta = existing["metadatas"][0]
+            # Skip only if the file AND the indexing logic are unchanged.
+            if meta.get("file_hash") == digest and meta.get("index_version") == config.INDEX_VERSION:
+                return 0
         self.delete_document(path.name)
 
         chunks = chunk_sections(load_file(path))
@@ -86,7 +89,8 @@ class VectorStore:
             documents=[c.text for c in chunks],
             metadatas=[
                 {"source": c.source, "location": c.location,
-                 "chunk_index": c.chunk_index, "file_hash": digest}
+                 "chunk_index": c.chunk_index, "file_hash": digest,
+                 "index_version": config.INDEX_VERSION}
                 for c in chunks
             ],
         )

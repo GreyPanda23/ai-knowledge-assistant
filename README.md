@@ -43,10 +43,16 @@ python -m assistant.vector_store "how many days of leave?"
 # 4. Ask a question (needs Ollama running)
 python -m assistant.qa "How many days of annual leave do employees get?"
 
-# 5. Check answer quality against samples/eval_questions.md
+# 5. Summarise a document (short | detailed)
+python -m assistant.summarize employee_handbook.docx detailed
+
+# 6. Compare documents on a topic
+python -m assistant.compare "payment terms, termination" contract_alnoor_metals.docx contract_rheinmag.docx
+
+# 7. Check answer quality against samples/eval_questions.md
 python scripts/evaluate.py
 
-# 6. Run the app (available from Phase 6)
+# 8. Run the app (available from Phase 6)
 streamlit run app.py
 ```
 
@@ -76,6 +82,6 @@ samples/                Put your own test documents here (git-ignored)
 - [x] Phase 2: Document loading and chunking
 - [x] Phase 3: Vector store and retrieval
 - [x] Phase 4: Q&A with citations
-- [ ] Phase 5: Summarise and compare
+- [x] Phase 5: Summarise and compare
 - [ ] Phase 6: Streamlit UI
 - [ ] Phase 7: Polish, tests, docs

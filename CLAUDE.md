@@ -7,7 +7,7 @@ and explain RAG concepts when making design choices.
 ## Hard constraints
 - **No paid APIs or API keys.** The LLM is local Ollama (`config.LLM_MODEL`, default `llama3.2:3b`).
 - Target machine: Apple M1, **8 GB RAM**. Keep memory use low: small embedding model, few chunks per prompt.
-- The model's context is about 8k tokens. Never send more than `config.TOP_K` chunks in one call; summarise long docs with map-reduce.
+- The model's context is about 8k tokens. Keep each prompt within budget: Q&A sends at most `config.TOP_K` chunks, Compare at most `config.COMPARE_MAX_CHUNKS`, and Summarise batches to `config.SUMMARY_BATCH_CHARS` (map-reduce).
 - Every answer must cite sources as `[filename, location]` (page / sheet+rows / section).
 - If the documents don't contain the answer, say so. Never make one up.
 
@@ -17,6 +17,7 @@ and explain RAG concepts when making design choices.
 - Modules in `assistant/` hold the logic; `app.py` is UI only.
 - Short docstrings plus comments that explain *why*. Type hints on public functions.
 - Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat`.
+- Bump `config.INDEX_VERSION` whenever loading/chunking output changes, so existing indexes rebuild.
 - Never commit `chroma_db/`, `uploads/` or real documents in `samples/`.
 
 ## Commands
@@ -24,9 +25,11 @@ and explain RAG concepts when making design choices.
 - Test: `.venv/bin/pytest` (regenerate fixtures: `.venv/bin/python tests/make_fixtures.py`)
 - Try search: `.venv/bin/python -m assistant.vector_store "question"`
 - Ask: `.venv/bin/python -m assistant.qa "question"`
+- Summarise: `.venv/bin/python -m assistant.summarize <file> [short|detailed]`
+- Compare: `.venv/bin/python -m assistant.compare "topic" <file1> <file2> ...`
 - Eval (needs Ollama): `.venv/bin/python scripts/evaluate.py`. Re-run after any prompt/retrieval change
 - Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`)
 
 ## Build phases
 1. Scaffold (done) · 2. Loaders + chunking (done) · 3. Vector store + retrieval (done) ·
-4. Q&A with citations (done) · 5. Summarise + compare · 6. Streamlit UI · 7. Polish
+4. Q&A with citations (done) · 5. Summarise + compare (done) · 6. Streamlit UI · 7. Polish
