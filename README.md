@@ -3,6 +3,8 @@
 Ask questions about your own documents (PDF, Word, Excel, CSV, text and Markdown notes),
 summarise long files and compare what different files say, with a citation for every answer.
 
+**Live app:** https://ai-knowledge-assistant-vfmmvxyuz9rt6zimr7vznu.streamlit.app/ (hosted on Streamlit Community Cloud; starts empty, so upload your own files)
+
 Pick the model in the sidebar:
 - **Free cloud models through [OpenRouter](https://openrouter.ai)** (GLM 5.3 by default, Gemma 4, Nemotron): much smarter and faster. They need a free key, and the excerpts you ask about are sent to the model provider.
 - **A local model through [Ollama](https://ollama.com)** (Llama 3.2 3B): works offline and nothing leaves your machine, but it's small and slow on 8 GB.
