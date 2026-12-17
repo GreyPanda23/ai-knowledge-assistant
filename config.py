@@ -4,11 +4,27 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).parent
 
-# --- Local LLM (Ollama) ---
-OLLAMA_HOST = "http://localhost:11434"
-LLM_MODEL = "llama3.2:3b"        # try "llama3.1:8b" on a machine with 16 GB+ RAM
+# --- LLM ---
+# Each choice is (backend, model id). The app's sidebar lets you switch between them;
+# DEFAULT_MODEL is used by the command-line tools and when the app starts.
+# Free OpenRouter models change often: see https://openrouter.ai/models?max_price=0
+MODEL_CHOICES = {
+    "Gemma 4 31B · OpenRouter (free)": ("openrouter", "google/gemma-4-31b-it:free"),
+    "GLM 5.3 · OpenRouter (free)": ("openrouter", "z-ai/glm-5.3:free"),
+    "Nemotron 3 Ultra · OpenRouter (free)": ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+    "Llama 3.2 3B · local (offline, private)": ("ollama", "llama3.2:3b"),
+}
+DEFAULT_MODEL = "Gemma 4 31B · OpenRouter (free)"
 LLM_TEMPERATURE = 0.1            # low = stick closely to the documents
-LLM_CONTEXT_TOKENS = 8192        # how much text the model can see at once
+
+# Ollama (local): runs on this Mac, nothing leaves it.
+OLLAMA_HOST = "http://localhost:11434"
+LLM_CONTEXT_TOKENS = 8192        # how much text the local model can see at once
+
+# OpenRouter (cloud): the key comes from the OPENROUTER_API_KEY environment variable,
+# loaded from .env (git-ignored). Excerpts you ask about are sent to the model provider.
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+ENV_FILE = BASE_DIR / ".env"
 
 # --- Embeddings (turn text into vectors for similarity search) ---
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"   # small, fast, runs on CPU

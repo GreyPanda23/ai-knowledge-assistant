@@ -78,14 +78,16 @@ def test_check_ready_reports_how_to_fix(monkeypatch):
     def down():
         raise ConnectionError("refused")
 
-    monkeypatch.setattr(llm, "get_client", lambda: SimpleNamespace(list=down))
-    with pytest.raises(llm.OllamaUnavailable, match="brew services start ollama"):
+    llm.use("Llama 3.2 3B · local (offline, private)")
+    monkeypatch.setattr(llm, "get_ollama_client", lambda: SimpleNamespace(list=down))
+    with pytest.raises(llm.LLMUnavailable, match="brew services start ollama"):
         llm.check_ready()
 
     no_models = SimpleNamespace(list=lambda: SimpleNamespace(models=[]))
-    monkeypatch.setattr(llm, "get_client", lambda: no_models)
-    with pytest.raises(llm.OllamaUnavailable, match="ollama pull"):
+    monkeypatch.setattr(llm, "get_ollama_client", lambda: no_models)
+    with pytest.raises(llm.LLMUnavailable, match="ollama pull"):
         llm.check_ready()
+    llm.use(llm.config.DEFAULT_MODEL)
 
 
 @pytest.mark.parametrize("question, expected", [

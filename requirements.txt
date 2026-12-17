@@ -3,8 +3,10 @@
 # UI
 streamlit==1.67.0
 
-# Local LLM (talks to the Ollama app running on this machine)
+# LLMs: local (Ollama) and cloud (OpenRouter, via the OpenAI-compatible API)
 ollama==0.6.3
+openai==3.72.0
+python-dotenv==1.2.4
 
 # Retrieval (RAG): embeddings + vector database
 sentence-transformers==6.3.0

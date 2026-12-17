@@ -3,6 +3,8 @@
 UI only: all the logic lives in the assistant/ package.
 """
 
+import os
+
 import streamlit as st
 
 import config
@@ -15,6 +17,13 @@ from assistant.vector_store import VectorStore
 
 st.set_page_config(page_title="Knowledge Assistant", page_icon="📚", layout="wide")
 
+# On Streamlit Cloud the key comes from the app's Secrets settings instead of .env.
+try:
+    if "OPENROUTER_API_KEY" in st.secrets:
+        os.environ.setdefault("OPENROUTER_API_KEY", st.secrets["OPENROUTER_API_KEY"])
+except Exception:   # no secrets file when running locally: .env is used instead
+    pass
+
 
 @st.cache_resource(show_spinner="Loading search index…")
 def get_store() -> VectorStore:
@@ -22,12 +31,12 @@ def get_store() -> VectorStore:
     return VectorStore(persist_dir=config.CHROMA_DIR)
 
 
-def ollama_status() -> str | None:
-    """Return an error message if the model can't be used, else None."""
+def model_status() -> str | None:
+    """Return an error message if the selected model can't be used, else None."""
     try:
         llm.check_ready()
         return None
-    except llm.OllamaUnavailable as e:
+    except llm.LLMUnavailable as e:
         return str(e)
 
 
@@ -48,6 +57,10 @@ state.setdefault("messages", [])        # chat history: {"role", "content", "sou
 state.setdefault("uploader_key", 0)     # changing the key empties the uploader after indexing
 state.setdefault("summary", None)
 state.setdefault("comparison", None)
+state.setdefault("model", config.DEFAULT_MODEL)
+if state.model not in config.MODEL_CHOICES:   # e.g. a model removed from config since last run
+    state.model = config.DEFAULT_MODEL
+llm.use(state.model)   # every run sets its own model before any LLM call
 
 # --- Sidebar: documents and model status ------------------------------------
 
@@ -97,12 +110,19 @@ with st.sidebar:
             st.rerun()
 
     st.divider()
-    problem = ollama_status()
+    st.header("🤖 Model")
+    st.selectbox("Answer with", list(config.MODEL_CHOICES), key="model", label_visibility="collapsed")
+    llm.use(state.model)
+    problem = model_status()
     if problem:
         st.error(f"Model unavailable\n\n{problem}")
     else:
-        st.success(f"Model ready: {config.LLM_MODEL}")
-    st.caption("Everything runs locally. Your documents never leave this computer.")
+        st.success(f"Ready: {llm.active().name}")
+    if llm.active().backend == "ollama":
+        st.caption("Runs on this computer. Your documents never leave it.")
+    else:
+        st.caption("Cloud model: the excerpts you ask about are sent to OpenRouter and the model "
+                   "provider. Free models may log prompts. Use the local model for private documents.")
 
 # --- Main area ---------------------------------------------------------------
 
@@ -141,7 +161,7 @@ with chat_tab:
                     st.caption(f"🔎 Searched for: {query}")
                 results, pieces = stream_answer(query, store)
                 text = tidy(st.write_stream(pieces))   # shows the answer word by word
-            except llm.OllamaUnavailable as e:
+            except llm.LLMUnavailable as e:
                 results, text = [], f"⚠️ {e}"
                 st.error(text)
             cited = find_citations(text, results)
@@ -170,7 +190,7 @@ with summary_tab:
                     state.summary = {"doc": doc, "text": result.text, "calls": result.llm_calls,
                                      "chunks": len(result.chunks)}
                     status.update(label="Done", state="complete", expanded=False)
-                except (llm.OllamaUnavailable, ValueError) as e:
+                except (llm.LLMUnavailable, ValueError) as e:
                     status.update(label="Failed", state="error")
                     st.error(str(e))
         if state.summary:
@@ -191,7 +211,7 @@ with compare_tab:
                 try:
                     result = compare_documents(chosen, store, topic)
                     state.comparison = {"docs": chosen, "topic": result.topic, "text": result.text}
-                except (llm.OllamaUnavailable, ValueError) as e:
+                except (llm.LLMUnavailable, ValueError) as e:
                     st.error(str(e))
         if state.comparison:
             c = state.comparison

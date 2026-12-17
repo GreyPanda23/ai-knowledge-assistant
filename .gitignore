@@ -1,3 +1,7 @@
+# Secrets (API keys) - never commit
+.env
+.streamlit/secrets.toml
+
 # Python
 .venv/
 __pycache__/

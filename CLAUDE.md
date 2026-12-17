@@ -5,7 +5,8 @@ This is a learning project (beginner–intermediate), so keep the code simple an
 and explain RAG concepts when making design choices.
 
 ## Hard constraints
-- **No paid APIs or API keys.** The LLM is local Ollama (`config.LLM_MODEL`, default `llama3.2:3b`).
+- **No paid APIs.** Models are listed in `config.MODEL_CHOICES`: free OpenRouter models (key in git-ignored `.env`, never committed) plus local Ollama `llama3.2:3b` as the offline/private option. All LLM calls go through `assistant/llm.py`.
+- Never print, log or commit the contents of `.env`.
 - Target machine: Apple M1, **8 GB RAM**. Keep memory use low: small embedding model, few chunks per prompt.
 - The model's context is about 8k tokens. Keep each prompt within budget: Q&A sends at most `config.TOP_K` chunks, Compare at most `config.COMPARE_MAX_CHUNKS`, and Summarise batches to `config.SUMMARY_BATCH_CHARS` (map-reduce).
 - Every answer must cite sources as `[filename, location]` (page / sheet+rows / section).
@@ -28,7 +29,7 @@ and explain RAG concepts when making design choices.
 - Ask: `.venv/bin/python -m assistant.qa "question"`
 - Summarise: `.venv/bin/python -m assistant.summarize <file> [short|detailed]`
 - Compare: `.venv/bin/python -m assistant.compare "topic" <file1> <file2> ...`
-- Eval (needs Ollama): `.venv/bin/python scripts/evaluate.py`. Re-run after any prompt/retrieval change
+- Eval: `.venv/bin/python scripts/evaluate.py [--model Gemma] [--k 5]`. Re-run after any prompt/retrieval/model change
 - Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`). The file watcher is off (PyTorch conflict), so restart after code edits.
 
 ## Build phases

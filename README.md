@@ -3,8 +3,11 @@
 Ask questions about your own documents (PDF, Word, Excel, CSV, text and Markdown notes),
 summarise long files and compare what different files say, with a citation for every answer.
 
-Everything runs **locally**: a local LLM through [Ollama](https://ollama.com) and a local
-vector database (ChromaDB). You don't need an API key and your files never leave your machine.
+Pick the model in the sidebar:
+- **Free cloud models through [OpenRouter](https://openrouter.ai)** (Gemma 4, GLM 5.3, Nemotron): much smarter and faster. They need a free key, and the excerpts you ask about are sent to the model provider.
+- **A local model through [Ollama](https://ollama.com)** (Llama 3.2 3B): works offline and nothing leaves your machine, but it's small and slow on 8 GB.
+
+The search index (ChromaDB) is always local.
 
 ## Features
 
@@ -15,7 +18,7 @@ vector database (ChromaDB). You don't need an API key and your files never leave
 | **Follow-up questions** | "And in 2024?" is rewritten to "What was Northwind's revenue in 2024?" before searching |
 | **Summarise** | Short (5 bullets) or detailed. Long documents use map-reduce so they fit the model. |
 | **Compare** | 2 or more documents on a topic: a table, similarities and side-by-side differences, plus sources |
-| **Private** | Local model, local database, Streamlit usage stats off |
+| **Choose your model** | Free OpenRouter cloud models, or a local offline model for private documents |
 
 ## Using the app
 
@@ -73,7 +76,11 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Run the app
+# 3. Free cloud models (optional but recommended)
+#    Create a key at https://openrouter.ai/keys, then:
+cp .env.example .env          # and paste your key into .env (it's git-ignored)
+
+# 4. Run the app
 streamlit run app.py
 ```
 
@@ -84,12 +91,12 @@ python -m assistant.vector_store "how many days of leave?"          # search onl
 python -m assistant.qa "How many days of annual leave do employees get?"
 python -m assistant.summarize employee_handbook.docx detailed
 python -m assistant.compare "payment terms, termination" contract_alnoor_metals.docx contract_rheinmag.docx
-python scripts/evaluate.py                                          # answer-quality check (needs samples/eval_questions.md)
+python scripts/evaluate.py --model Gemma                            # answer-quality check (needs samples/eval_questions.md)
 pytest                                                              # 69 tests, no Ollama needed
 ```
 
 All settings (model, chunk size, chunks per question and so on) are in `config.py`.
-To try another local model: `ollama pull qwen2.5:3b`, set `LLM_MODEL` in `config.py`, then re-run `scripts/evaluate.py`.
+To add a model, put it in `MODEL_CHOICES` in `config.py`: any free OpenRouter model id (see [free models](https://openrouter.ai/models?max_price=0)) or any Ollama model you've pulled. Compare models with `python scripts/evaluate.py --model "<part of its name>"`.
 
 ## Project structure
 
@@ -101,7 +108,7 @@ assistant/
   loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD into sections with locations
   chunking.py           Split sections into overlapping chunks
   vector_store.py       Embeddings + ChromaDB: add, skip unchanged, search, delete
-  llm.py                Ollama wrapper with clear fix-it errors
+  llm.py                OpenRouter + Ollama backends with clear fix-it errors
   qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
   compare.py            Per-document retrieval and comparison
@@ -137,7 +144,8 @@ Measured on the Northwind sample documents with `llama3.2:3b` on an 8 GB Apple M
 - **Small model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
-- **Local only:** Streamlit Community Cloud can't run Ollama. Hosting it would need a cloud model (for example Groq or Gemini, both with free tiers).
+- **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day (1,000 a day after buying $10 of credits), and free models are sometimes withdrawn.
+- **Privacy:** cloud models receive the excerpts you ask about. Use the local model for private documents.
 
 ## Compare with Claude Projects
 

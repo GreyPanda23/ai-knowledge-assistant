@@ -82,7 +82,7 @@ def test_delete_document():
 
 def test_model_unavailable_is_shown(monkeypatch):
     def down():
-        raise llm.OllamaUnavailable("Ollama is not running. Start it with:  brew services start ollama")
+        raise llm.LLMUnavailable("Ollama is not running. Start it with:  brew services start ollama")
 
     monkeypatch.setattr(llm, "check_ready", down)
     at = start()
