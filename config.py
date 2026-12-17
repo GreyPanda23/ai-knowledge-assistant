@@ -29,7 +29,15 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 ENV_FILE = BASE_DIR / ".env"
 
 # --- Embeddings (turn text into vectors for similarity search) ---
-EMBEDDING_MODEL = "all-MiniLM-L6-v2"   # small, fast, runs on CPU
+# Chosen with scripts/eval_retrieval.py (18 questions, with a 1,300-chunk PDF as distractors):
+# answer chunk in the top 3 for all-MiniLM-L6-v2 16/18, bge-small 17/18, bge-base 17/18 (3x slower),
+# e5-small 17/18. Changing the model needs a re-index: each model gets its own collection.
+EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"   # small (33M parameters), runs on CPU
+EMBEDDING_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "   # bge expects this on questions
+EMBEDDING_DOC_PREFIX = ""
+# Also use keyword search (BM25) and merge the rankings. Measured no gain on the sample documents
+# (it sometimes hurt with the big PDF loaded), so it's off; try it for documents full of codes or names.
+HYBRID_SEARCH = False
 
 # --- Chunking (how documents are split before indexing) ---
 CHUNK_SIZE = 1000        # characters per chunk

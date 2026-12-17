@@ -91,7 +91,8 @@ python -m assistant.vector_store "how many days of leave?"          # search onl
 python -m assistant.qa "How many days of annual leave do employees get?"
 python -m assistant.summarize employee_handbook.docx detailed
 python -m assistant.compare "payment terms, termination" contract_alnoor_metals.docx contract_rheinmag.docx
-python scripts/evaluate.py --model Gemma                            # answer-quality check (needs samples/eval_questions.md)
+python scripts/evaluate.py --model GLM                              # answer-quality check (needs samples/eval_questions.md)
+python scripts/eval_retrieval.py --distractors -v                   # search-quality check: compare embedding models, no LLM calls
 pytest                                                              # 69 tests, no Ollama needed
 ```
 
@@ -107,12 +108,13 @@ config.py               All settings
 assistant/
   loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD into sections with locations
   chunking.py           Split sections into overlapping chunks
-  vector_store.py       Embeddings + ChromaDB: add, skip unchanged, search, delete
+  vector_store.py       Embeddings + ChromaDB (+ optional BM25 hybrid): add, skip unchanged, search
   llm.py                OpenRouter + Ollama backends with clear fix-it errors
   qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
   compare.py            Per-document retrieval and comparison
 scripts/evaluate.py     Checks answers against expected values and sources
+scripts/eval_retrieval.py  Checks search alone: is the answer's chunk in the top results?
 tests/                  pytest + Streamlit AppTest (fake LLM, temporary database)
 samples/                Your test documents (git-ignored)
 ```
@@ -130,7 +132,19 @@ Measured on the Northwind sample documents (Dec 2026, 3 chunks per question):
 
 - The cloud models cite locations exactly (`rows 2-9`), where Llama sometimes invents them (`rows 8-9`).
 - Summaries (Q7–Q8) and comparisons (Q9–Q11) were checked by hand with Llama: all facts correct.
-- Both models miss "How many plants…?" for the same reason: the search never retrieves the page that says "a third plant opened". That's a retrieval limit (see Limitations), not a model one.
+- Both models missed "How many plants…?" because search never retrieved the page that says "a third plant opened". Switching the embedding model fixed it (next table): GLM now answers "three plants … [northwind_annual_report_2025.pdf, page 2]".
+
+### Search quality (no LLM involved)
+
+`scripts/eval_retrieval.py` checks whether the chunk holding the answer is in the top 3, over 18 questions, with a 1,300-chunk CFA PDF loaded as distractors:
+
+| Embedding setup | Answer chunk in top 3 |
+|---|---|
+| all-MiniLM-L6-v2 (previous) | 16/18 |
+| **bge-small-en-v1.5 (current)** | **17/18** |
+| bge-base-en-v1.5 | 17/18 (3× slower to index) |
+| e5-small-v2 | 17/18 |
+| any of the above + hybrid keyword search (BM25) | no gain; sometimes worse |
 
 ## What I learned about RAG
 
@@ -142,10 +156,12 @@ Measured on the Northwind sample documents (Dec 2026, 3 chunks per question):
 6. **Don't trust the model with what code can do.** Comparison sources are appended by code, a regular-expression check decides whether a question is a follow-up before the model rewrites it, and a fixed refusal sentence makes "not found" detectable.
 7. **Map-reduce needs a termination guarantee.** Notes can be longer than their input, so each reduce round is forced to at least halve the number of batches.
 8. **Measure, don't guess.** An eval script with expected answers caught regressions after every prompt or setting change.
+9. **Once the model is strong, search becomes the bottleneck.** GLM 5.3 and Llama failed the same question because neither ever saw the right chunk. A search-only test (no LLM calls, so free and fast) showed a newer embedding model fixed it, and that hybrid keyword search, which sounded promising, didn't help on these documents.
+10. **Vectors from different embedding models can't be mixed.** Each model gets its own index, and changing the model means re-indexing.
 
 ## Limitations
 
-- **Search quality is now the bottleneck:** the small embedding model (`all-MiniLM-L6-v2`) sometimes misses the right chunk ("How many plants" never retrieves the page about the third plant). A stronger embedding model or keyword + vector (hybrid) search would help.
+- **Search still misses some paraphrases:** "Can employees work from home?" doesn't find "Hybrid work is allowed up to 2 days per week". Changing the embedding model needs a re-index (sidebar button).
 - **Local model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
@@ -165,4 +181,5 @@ As a comparison, create a Project in claude.ai, upload the same files, and paste
 - [x] Phase 5: Summarise and compare
 - [x] Phase 6: Streamlit UI
 - [x] Phase 7: Edge cases, follow-up questions, tests, docs
-- [ ] Ideas: OCR for scanned PDFs, a cloud-model option for hosting, hybrid keyword + vector search, re-ranking
+- [x] Free cloud models (OpenRouter) and a better embedding model
+- [ ] Ideas: OCR for scanned PDFs, hosting on Streamlit Cloud, a re-ranking model for search

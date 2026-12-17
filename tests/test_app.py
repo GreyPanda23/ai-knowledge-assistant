@@ -33,7 +33,7 @@ def start() -> AppTest:
 
 
 def index_samples(at: AppTest) -> AppTest:
-    next(b for b in at.sidebar.button if b.label == "Index the samples/ folder").click().run()
+    next(b for b in at.sidebar.button if b.label == "Index samples/ and uploads/").click().run()
     return at
 
 

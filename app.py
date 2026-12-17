@@ -89,18 +89,26 @@ with st.sidebar:
         state.uploader_key += 1
         st.rerun()
 
-    if st.button("Index the samples/ folder", use_container_width=True):
-        with st.spinner("Indexing samples…"):
-            added, errors = store.index_folder(config.SAMPLES_DIR)
+    if st.button("Index samples/ and uploads/", use_container_width=True,
+                 help="Adds new or changed files. Also rebuilds the index after the embedding model changes."):
+        with st.spinner("Indexing… (the first time after a model change can take a minute)"):
+            added, errors = {}, {}
+            for folder in (config.SAMPLES_DIR, config.UPLOAD_DIR):
+                if folder.exists():
+                    a, e = store.index_folder(folder)
+                    added |= a
+                    errors |= e
+            store.drop_other_collections()   # old indexes from previous embedding models
         new = sum(1 for n in added.values() if n)
-        st.toast(f"{new} file(s) indexed" if new else "All sample files already up to date")
+        st.toast(f"{new} file(s) indexed" if new else "All files already up to date")
         for error in errors.values():
             st.warning(error)
 
     docs = store.list_documents()
     st.subheader(f"Indexed ({len(docs)})")
     if not docs:
-        st.caption("No documents yet. Upload files or index the samples folder.")
+        st.caption("No documents yet. Upload files, or click the button above to index the samples/ "
+                   "and uploads/ folders (needed again after changing the embedding model).")
     for name, chunks in docs.items():
         col_name, col_delete = st.columns([5, 1])
         col_name.markdown(f"{name}  \n<small>{chunks} chunk(s)</small>", unsafe_allow_html=True)

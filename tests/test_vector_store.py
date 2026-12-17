@@ -116,3 +116,30 @@ def test_index_folder_reports_bad_files_and_continues(store, docs):
     added, errors = store.index_folder(docs)
     assert "broken.docx" in errors and "~$sample.docx" not in errors
     assert added["sample.txt"] == 1                       # other files still indexed
+
+
+def test_tokenize_lowercases_and_strips_plurals():
+    from assistant.vector_store import tokenize
+    assert tokenize("Plants and Sales grew 12.9% in Q4") == ["plant", "and", "sale", "grew", "12.9", "in", "q4"]
+    assert tokenize("Business class") == ["business", "class"]   # "-ss" words keep their s
+
+
+def test_hybrid_search_finds_keyword_matches(tmp_path, docs):
+    store = VectorStore(persist_dir=tmp_path / "hybrid", collection_name="test_docs", hybrid=True)
+    store.index_folder(docs)
+    results = store.retrieve("Ben score", k=3)
+    assert results[0].chunk.source == "sample.csv"
+    assert all(-1 <= r.score <= 1 for r in results)               # still cosine similarity
+    assert {r.chunk.source for r in store.retrieve("Ben score", k=3, sources=["sample.md"])} == {"sample.md"}
+
+
+def test_each_embedding_model_gets_its_own_index(tmp_path, docs):
+    from assistant.vector_store import Embedding
+    a = VectorStore(persist_dir=tmp_path / "db", collection_name="test_docs")
+    a.add_file(docs / "sample.txt")
+    b = VectorStore(persist_dir=tmp_path / "db", collection_name="test_docs",
+                    embedding=Embedding("all-MiniLM-L6-v2"))
+    assert b.list_documents() == {}                                # different model -> empty, never mixed
+    b.add_file(docs / "sample.md")
+    assert a.collection.name in b.drop_other_collections()
+    assert b.list_documents() == {"sample.md": 3}

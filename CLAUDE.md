@@ -19,7 +19,7 @@ and explain RAG concepts when making design choices.
 - Modules in `assistant/` hold the logic; `app.py` is UI only.
 - Short docstrings plus comments that explain *why*. Type hints on public functions.
 - Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat` / `llm.chat_stream`. UI tests use Streamlit `AppTest` with temp `CHROMA_DIR`/`UPLOAD_DIR`.
-- Bump `config.INDEX_VERSION` whenever loading/chunking output changes, so existing indexes rebuild.
+- Bump `config.INDEX_VERSION` whenever loading/chunking output changes, so existing indexes rebuild. Changing `EMBEDDING_MODEL` creates a new collection automatically (re-index via the sidebar button).
 - Never commit `chroma_db/`, `uploads/` or real documents in `samples/`.
 
 ## Commands
@@ -29,7 +29,8 @@ and explain RAG concepts when making design choices.
 - Ask: `.venv/bin/python -m assistant.qa "question"`
 - Summarise: `.venv/bin/python -m assistant.summarize <file> [short|detailed]`
 - Compare: `.venv/bin/python -m assistant.compare "topic" <file1> <file2> ...`
-- Eval: `.venv/bin/python scripts/evaluate.py [--model Gemma] [--k 5]`. Re-run after any prompt/retrieval/model change
+- Eval: `.venv/bin/python scripts/evaluate.py [--model GLM] [--k 5]`. Re-run after any prompt/retrieval/model change
+- Search-only eval (no LLM calls, free): `.venv/bin/python scripts/eval_retrieval.py --distractors -v`. Use before changing embeddings/chunking
 - Run app: `.venv/bin/streamlit run app.py` (needs `ollama serve` / `brew services start ollama`). The file watcher is off (PyTorch conflict), so restart after code edits.
 
 ## Build phases
