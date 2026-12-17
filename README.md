@@ -99,6 +99,23 @@ pytest                                                              # 69 tests, 
 All settings (model, chunk size, chunks per question and so on) are in `config.py`.
 To add a model, put it in `MODEL_CHOICES` in `config.py`: any free OpenRouter model id (see [free models](https://openrouter.ai/models?max_price=0)) or any Ollama model you've pulled. Compare models with `python scripts/evaluate.py --model "<part of its name>"`.
 
+## Hosting on Streamlit Community Cloud
+
+The app runs online with the OpenRouter models (the local Ollama model is hidden there automatically).
+
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub and click **Create app → Deploy a public app from GitHub**.
+2. Repository: `GreyPanda23/ai-knowledge-assistant`, branch `main`, main file `app.py`.
+3. **Advanced settings:** Python **3.12**, and under **Secrets** paste:
+   ```toml
+   OPENROUTER_API_KEY = "sk-or-..."
+   ```
+4. Click **Deploy**. The first build takes a few minutes (PyTorch comes from the CPU-only index in `requirements.txt`, about 210 MB).
+
+Things to know:
+- **Who can use it:** apps from a private repository are private; invite viewers under *Share*. Everyone who uses the app spends **your** OpenRouter quota.
+- **Documents don't persist:** the server's disk is wiped when the app restarts or sleeps, so upload files again after that. `samples/` isn't in the repository.
+- **Privacy:** uploaded files live on Streamlit's servers while the app runs, and the excerpts you ask about go to OpenRouter.
+
 ## Project structure
 
 ```

@@ -57,9 +57,17 @@ state.setdefault("messages", [])        # chat history: {"role", "content", "sou
 state.setdefault("uploader_key", 0)     # changing the key empties the uploader after indexing
 state.setdefault("summary", None)
 state.setdefault("comparison", None)
+@st.cache_data(ttl=60, show_spinner=False)
+def model_options() -> list[str]:
+    """All models, minus local ones when Ollama isn't reachable (e.g. on Streamlit Cloud)."""
+    local_ok = llm.ollama_available()
+    return [label for label, (backend, _) in config.MODEL_CHOICES.items() if backend != "ollama" or local_ok]
+
+
+options = model_options() or [config.DEFAULT_MODEL]
 state.setdefault("model", config.DEFAULT_MODEL)
-if state.model not in config.MODEL_CHOICES:   # e.g. a model removed from config since last run
-    state.model = config.DEFAULT_MODEL
+if state.model not in options:   # e.g. a model removed from config, or Ollama stopped
+    state.model = options[0]
 llm.use(state.model)   # every run sets its own model before any LLM call
 
 # --- Sidebar: documents and model status ------------------------------------
@@ -119,7 +127,9 @@ with st.sidebar:
 
     st.divider()
     st.header("🤖 Model")
-    st.selectbox("Answer with", list(config.MODEL_CHOICES), key="model", label_visibility="collapsed")
+    st.selectbox("Answer with", options, key="model", label_visibility="collapsed")
+    if len(options) < len(config.MODEL_CHOICES):
+        st.caption("Local models are hidden because Ollama isn't running on this computer.")
     llm.use(state.model)
     problem = model_status()
     if problem:

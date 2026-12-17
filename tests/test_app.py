@@ -20,12 +20,15 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "UPLOAD_DIR", tmp_path / "uploads")
     monkeypatch.setattr(config, "SAMPLES_DIR", FIXTURES)
     monkeypatch.setattr(llm, "check_ready", lambda: None)
+    monkeypatch.setattr(llm, "ollama_available", lambda: True)
     monkeypatch.setattr(llm, "chat", lambda system, user: "- Leave is 25 days [sample.docx, section: Leave Policy]")
     monkeypatch.setattr(llm, "chat_stream",
                         lambda system, user: iter(["Employees get 25 days ", "[sample.docx, section: Leave Policy]."]))
     st.cache_resource.clear()   # the cached VectorStore must pick up the temp CHROMA_DIR
+    st.cache_data.clear()       # the cached model list must pick up the faked Ollama status
     yield
     st.cache_resource.clear()
+    st.cache_data.clear()
 
 
 def start() -> AppTest:
@@ -108,3 +111,11 @@ def test_index_samples_reports_bad_files(tmp_path, monkeypatch):
     assert not at.exception
     assert any("broken.docx" in w.value for w in at.sidebar.warning)
     assert "Indexed (6)" in [h.value for h in at.sidebar.subheader]
+
+
+def test_local_models_hidden_when_ollama_unreachable(monkeypatch):
+    monkeypatch.setattr(llm, "ollama_available", lambda: False)
+    at = start()
+    assert not at.exception
+    assert all("local" not in o for o in at.sidebar.selectbox[0].options)
+    assert any("Ollama isn't running" in c.value for c in at.sidebar.caption)

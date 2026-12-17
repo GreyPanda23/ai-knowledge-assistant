@@ -92,6 +92,15 @@ def get_ollama_client() -> ollama.Client:
     return ollama.Client(host=config.OLLAMA_HOST)
 
 
+def ollama_available() -> bool:
+    """True if an Ollama server answers (never the case on hosted servers like Streamlit Cloud)."""
+    try:
+        get_ollama_client().list()
+        return True
+    except Exception:
+        return False
+
+
 def _check_ollama(model: str) -> None:
     try:
         installed = {m.model for m in get_ollama_client().list().models}
@@ -126,7 +135,8 @@ def _ollama_call(system: str, user: str, stream: bool):
 # --- OpenRouter (cloud) -------------------------------------------------------
 
 NO_KEY = ("No OpenRouter API key found. Create a free key at https://openrouter.ai/keys, then add "
-          "this line to the .env file in the project folder:  OPENROUTER_API_KEY=sk-or-...")
+          "this line to the .env file in the project folder (or, when hosted on Streamlit Cloud, to the "
+          "app's Settings → Secrets):  OPENROUTER_API_KEY=sk-or-...")
 
 
 def _openrouter_key() -> str:
