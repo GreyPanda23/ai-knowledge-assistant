@@ -170,7 +170,13 @@ def _openrouter_call(system: str, user: str, stream: bool):
         )
     except openai.AuthenticationError:
         raise LLMUnavailable("OpenRouter rejected the API key. Check OPENROUTER_API_KEY in .env.") from None
-    except openai.RateLimitError:
+    except openai.RateLimitError as e:
+        # Popular free models share one pool across all OpenRouter users; that's not your own limit.
+        if "upstream" in str(e.body):
+            raise LLMUnavailable(
+                f"'{model}' is busy right now (its free pool is shared by everyone on OpenRouter). "
+                "Try again in a minute, or pick another model in the sidebar."
+            ) from None
         raise LLMUnavailable(
             "Free-model limit reached (OpenRouter allows about 20 requests a minute and 50 a day on free "
             "models). Wait a minute, or pick another model in the sidebar."

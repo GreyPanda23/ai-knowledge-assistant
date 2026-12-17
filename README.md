@@ -4,7 +4,7 @@ Ask questions about your own documents (PDF, Word, Excel, CSV, text and Markdown
 summarise long files and compare what different files say, with a citation for every answer.
 
 Pick the model in the sidebar:
-- **Free cloud models through [OpenRouter](https://openrouter.ai)** (Gemma 4, GLM 5.3, Nemotron): much smarter and faster. They need a free key, and the excerpts you ask about are sent to the model provider.
+- **Free cloud models through [OpenRouter](https://openrouter.ai)** (GLM 5.3 by default, Gemma 4, Nemotron): much smarter and faster. They need a free key, and the excerpts you ask about are sent to the model provider.
 - **A local model through [Ollama](https://ollama.com)** (Llama 3.2 3B): works offline and nothing leaves your machine, but it's small and slow on 8 GB.
 
 The search index (ChromaDB) is always local.
@@ -119,14 +119,18 @@ samples/                Your test documents (git-ignored)
 
 ## Results
 
-Measured on the Northwind sample documents with `llama3.2:3b` on an 8 GB Apple M1:
+Measured on the Northwind sample documents (Dec 2026, 3 chunks per question):
 
-| Check | Result |
-|---|---|
-| Direct questions (eval Q1–Q6, including the unanswerable "Who is the CEO?") | 6/6, about 3–6 s each |
-| Wider question set, 12 questions | 11/12 with 3 chunks; 10/12 with 4; 5 chunks also failed |
-| Summaries (Q7–Q8) and comparisons (Q9–Q11) | All facts and values correct (checked by hand) |
-| Follow-ups ("And in 2024?", "And for Al Noor?", topic switches) | Correct in testing |
+| Model | Eval Q1–Q6 | Harder 12-question set | Time per answer |
+|---|---|---|---|
+| **GLM 5.3** (OpenRouter, free, default) | 6/6 | 11/12 | ~2–3 s |
+| Nemotron 3 Ultra 550B (OpenRouter, free) | 6/6 | not run | ~4–9 s |
+| Gemma 4 31B (OpenRouter, free) | not run: rate-limited upstream when tested | | |
+| Llama 3.2 3B (local, 8 GB M1) | 6/6 | 11/12 | ~3–6 s, minutes when memory is tight |
+
+- The cloud models cite locations exactly (`rows 2-9`), where Llama sometimes invents them (`rows 8-9`).
+- Summaries (Q7–Q8) and comparisons (Q9–Q11) were checked by hand with Llama: all facts correct.
+- Both models miss "How many plants…?" for the same reason: the search never retrieves the page that says "a third plant opened". That's a retrieval limit (see Limitations), not a model one.
 
 ## What I learned about RAG
 
@@ -141,7 +145,8 @@ Measured on the Northwind sample documents with `llama3.2:3b` on an 8 GB Apple M
 
 ## Limitations
 
-- **Small model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
+- **Search quality is now the bottleneck:** the small embedding model (`all-MiniLM-L6-v2`) sometimes misses the right chunk ("How many plants" never retrieves the page about the third plant). A stronger embedding model or keyword + vector (hybrid) search would help.
+- **Local model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
 - **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day (1,000 a day after buying $10 of credits), and free models are sometimes withdrawn.

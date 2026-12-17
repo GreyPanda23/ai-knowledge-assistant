@@ -112,3 +112,12 @@ def test_check_ready_validates_key_once(monkeypatch):
     with pytest.raises(llm.LLMUnavailable, match="rejected"):
         llm.check_ready()
     llm._check_openrouter_key.cache_clear()
+
+
+def test_shared_pool_rate_limit_is_not_blamed_on_the_user(monkeypatch):
+    response = httpx.Response(429, request=httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions"))
+    error = openai.RateLimitError("error", response=response,
+                                  body={"metadata": {"raw": "temporarily rate-limited upstream"}})
+    fake_openrouter(monkeypatch, error=error)
+    with pytest.raises(llm.LLMUnavailable, match="shared by everyone"):
+        llm.chat("s", "u")

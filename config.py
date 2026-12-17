@@ -8,13 +8,15 @@ BASE_DIR = Path(__file__).parent
 # Each choice is (backend, model id). The app's sidebar lets you switch between them;
 # DEFAULT_MODEL is used by the command-line tools and when the app starts.
 # Free OpenRouter models change often: see https://openrouter.ai/models?max_price=0
+# Measured on the sample documents (Dec 2026): GLM 5.3 6/6 eval, 11/12 harder set, ~2-3 s per answer;
+# Nemotron 6/6, ~4-9 s; Gemma was rate-limited upstream (shared free pool) when tested.
 MODEL_CHOICES = {
-    "Gemma 4 31B · OpenRouter (free)": ("openrouter", "google/gemma-4-31b-it:free"),
     "GLM 5.3 · OpenRouter (free)": ("openrouter", "z-ai/glm-5.3:free"),
+    "Gemma 4 31B · OpenRouter (free)": ("openrouter", "google/gemma-4-31b-it:free"),
     "Nemotron 3 Ultra · OpenRouter (free)": ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
     "Llama 3.2 3B · local (offline, private)": ("ollama", "llama3.2:3b"),
 }
-DEFAULT_MODEL = "Gemma 4 31B · OpenRouter (free)"
+DEFAULT_MODEL = "GLM 5.3 · OpenRouter (free)"
 LLM_TEMPERATURE = 0.1            # low = stick closely to the documents
 
 # Ollama (local): runs on this Mac, nothing leaves it.
