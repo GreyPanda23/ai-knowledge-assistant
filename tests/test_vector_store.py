@@ -143,3 +143,17 @@ def test_each_embedding_model_gets_its_own_index(tmp_path, docs):
     b.add_file(docs / "sample.md")
     assert a.collection.name in b.drop_other_collections()
     assert b.list_documents() == {"sample.md": 3}
+
+
+def test_reranker_reorders_candidates(tmp_path, docs, monkeypatch):
+    import assistant.vector_store as vs
+
+    class FakeCrossEncoder:
+        def predict(self, pairs):   # pretend the Markdown chunks are the most relevant
+            return [1.0 if "Goals" in text or "Risks" in text else 0.0 for _, text in pairs]
+
+    monkeypatch.setattr(vs, "get_reranker", lambda model: FakeCrossEncoder())
+    store = VectorStore(persist_dir=tmp_path / "rr", collection_name="test_docs", reranker="fake-model")
+    store.index_folder(docs)
+    top = store.retrieve("How many days of leave?", k=2)
+    assert [r.chunk.source for r in top] == ["sample.md", "sample.md"]   # re-ranker overrode vector order

@@ -55,6 +55,13 @@ SETUPS = {
     "e5-small":              (Embedding("intfloat/e5-small-v2", "query: ", "passage: "), False),
     "e5-small + hybrid":     (Embedding("intfloat/e5-small-v2", "query: ", "passage: "), True),
 }
+BGE_SMALL = Embedding("BAAI/bge-small-en-v1.5", BGE_QUERY)
+# Re-rankers are tried on top of the current embedding model: (embedding, hybrid, reranker)
+RERANK_SETUPS = {
+    "bge-small + ms-marco-MiniLM rerank": (BGE_SMALL, False, "cross-encoder/ms-marco-MiniLM-L6-v2"),
+    "bge-small + mxbai-xsmall rerank":    (BGE_SMALL, False, "mixedbread-ai/mxbai-rerank-xsmall-v1"),
+    "bge-small + bge-reranker-base":      (BGE_SMALL, False, "BAAI/bge-reranker-base"),
+}
 SCRATCH = Path(tempfile.gettempdir()) / "knowledge-assistant-retrieval-eval"
 
 
@@ -73,15 +80,16 @@ def main() -> None:
     parser.add_argument("-v", "--verbose", action="store_true", help="list misses")
     args = parser.parse_args()
 
-    setups = {n: s for n, s in SETUPS.items() if not args.only or any(o.lower() in n.lower() for o in args.only)}
+    every = {n: (e, h, None) for n, (e, h) in SETUPS.items()} | RERANK_SETUPS
+    setups = {n: s for n, s in every.items() if not args.only or any(o.lower() in n.lower() for o in args.only)}
     folders = [config.SAMPLES_DIR] + ([config.UPLOAD_DIR] if args.distractors and config.UPLOAD_DIR.exists() else [])
     print(f"{len(CASES)} questions · indexing: {', '.join(f.name + '/' for f in folders)}\n")
     print(f"{'setup':22} {'top-1':>6} {'top-3':>6} {'top-5':>6}   misses at top-{config.TOP_K}")
 
-    for name, (embedding, hybrid) in setups.items():
+    for name, (embedding, hybrid, reranker) in setups.items():
         start = time.time()
         store = VectorStore(persist_dir=SCRATCH / ("distractors" if args.distractors else "samples"),
-                            embedding=embedding, hybrid=hybrid)
+                            embedding=embedding, hybrid=hybrid, reranker=reranker)
         for folder in folders:
             store.index_folder(folder)   # unchanged files are skipped on re-runs
         ranks = [rank_of_answer(store, q, src, snip) for q, src, snip in CASES]

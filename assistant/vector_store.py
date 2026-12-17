@@ -12,6 +12,10 @@ Hybrid search adds a keyword search (BM25) next to it and merges the two
 rankings. Meaning-based search can miss exact words ("plants", "Q4", "Al Noor")
 that keyword search catches, and vice versa.
 
+Re-ranking is a second pass: fetch ~20 candidates cheaply, then a cross-encoder
+reads the question and each candidate *together* and re-orders them. That's more
+precise than comparing two separately made vectors, but too slow to run on every chunk.
+
 Try it from the terminal:
     .venv/bin/python -m assistant.vector_store "how many days of leave?"
 """
@@ -27,7 +31,7 @@ import chromadb
 import numpy as np
 from chromadb.config import Settings
 from rank_bm25 import BM25Okapi
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import CrossEncoder, SentenceTransformer
 
 import config
 from assistant.chunking import Chunk, chunk_sections
@@ -67,6 +71,11 @@ def embed(texts: list[str], model: str, prefix: str = "") -> list[list[float]]:
     return get_embedder(model).encode([prefix + t for t in texts], normalize_embeddings=True).tolist()
 
 
+@lru_cache(maxsize=2)
+def get_reranker(model: str) -> CrossEncoder:
+    return CrossEncoder(model)
+
+
 def tokenize(text: str) -> list[str]:
     """Words for keyword search: lowercase, and a crude plural strip so "plants" matches "plant"."""
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
@@ -82,9 +91,11 @@ class VectorStore:
     def __init__(self, persist_dir: str | Path | None = None,
                  collection_name: str | None = None,
                  embedding: Embedding | None = None,
-                 hybrid: bool | None = None):
+                 hybrid: bool | None = None,
+                 reranker: str | None = "default"):
         self.embedding = embedding or default_embedding()
         self.hybrid = config.HYBRID_SEARCH if hybrid is None else hybrid
+        self.reranker = config.RERANKER_MODEL if reranker == "default" else reranker   # None = off
         # Vectors from different embedding models can't be mixed, so each model gets its own
         # collection. Switching models then starts from an empty index (see app's "Rebuild").
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", self.embedding.model).strip("-").lower()
@@ -191,8 +202,9 @@ class VectorStore:
             return []
         where = {"source": {"$in": sources}} if sources else None
         query_vector = embed([query], self.embedding.model, self.embedding.query_prefix)
-        # Hybrid search looks at a wider pool of candidates, then re-ranks them.
-        pool = min(max(k * 5, 20) if self.hybrid else k, total)
+        # Hybrid search and re-ranking look at a wider pool of candidates, then narrow it down.
+        wide = self.hybrid or self.reranker
+        pool = min(max(k * 5, config.RERANK_CANDIDATES) if wide else k, total)
         result = self.collection.query(
             query_embeddings=query_vector,
             n_results=pool,
@@ -203,9 +215,21 @@ class VectorStore:
             SearchResult(_to_chunk(doc, meta), score=round(1 - dist, 3))  # cosine distance -> similarity
             for doc, meta, dist in zip(result["documents"][0], result["metadatas"][0], result["distances"][0])
         ]
-        if not self.hybrid:
-            return vector_hits[:k]
-        return self._fuse(query, np.array(query_vector[0]), vector_hits, k, sources, pool)
+        candidates = vector_hits
+        if self.hybrid:
+            candidates = self._fuse(query, np.array(query_vector[0]), vector_hits, pool, sources, pool)
+        if self.reranker:
+            candidates = self._rerank(query, candidates)
+        return candidates[:k]
+
+    def _rerank(self, query: str, candidates: list[SearchResult]) -> list[SearchResult]:
+        """Re-order candidates by a cross-encoder's relevance score (best first)."""
+        if len(candidates) < 2:
+            return candidates
+        scores = get_reranker(self.reranker).predict([(query, r.chunk.text) for r in candidates])
+        order = sorted(range(len(candidates)), key=lambda i: -scores[i])
+        # The reported score stays cosine similarity, so MIN_SCORE and the UI mean the same thing.
+        return [candidates[i] for i in order]
 
     # --- Hybrid search ----------------------------------------------------
 

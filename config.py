@@ -38,6 +38,11 @@ EMBEDDING_DOC_PREFIX = ""
 # Also use keyword search (BM25) and merge the rankings. Measured no gain on the sample documents
 # (it sometimes hurt with the big PDF loaded), so it's off; try it for documents full of codes or names.
 HYBRID_SEARCH = False
+# Optional second pass: a cross-encoder re-orders the best RERANK_CANDIDATES chunks. None = off.
+# Measured on top of bge-small (top 3 of 18): none 17, ms-marco-MiniLM 16, mxbai-xsmall 15,
+# bge-reranker-base 16. They rank prose well but demote spreadsheet rows, so it's off.
+RERANKER_MODEL = None
+RERANK_CANDIDATES = 20
 
 # --- Chunking (how documents are split before indexing) ---
 CHUNK_SIZE = 1000        # characters per chunk

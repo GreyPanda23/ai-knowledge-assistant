@@ -108,7 +108,7 @@ config.py               All settings
 assistant/
   loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD into sections with locations
   chunking.py           Split sections into overlapping chunks
-  vector_store.py       Embeddings + ChromaDB (+ optional BM25 hybrid): add, skip unchanged, search
+  vector_store.py       Embeddings + ChromaDB (+ optional BM25 hybrid / re-ranker): add, skip unchanged, search
   llm.py                OpenRouter + Ollama backends with clear fix-it errors
   qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
@@ -145,6 +145,9 @@ Measured on the Northwind sample documents (Dec 2026, 3 chunks per question):
 | bge-base-en-v1.5 | 17/18 (3× slower to index) |
 | e5-small-v2 | 17/18 |
 | any of the above + hybrid keyword search (BM25) | no gain; sometimes worse |
+| bge-small + a re-ranker (ms-marco-MiniLM / mxbai-xsmall / bge-reranker-base) | 16 / 15 / 16: more often *first*, but pushed spreadsheet rows out of the top 3 |
+
+Hybrid search and re-ranking are both built in (`HYBRID_SEARCH`, `RERANKER_MODEL` in `config.py`) but off, because they didn't help on these documents.
 
 ## What I learned about RAG
 
@@ -157,7 +160,8 @@ Measured on the Northwind sample documents (Dec 2026, 3 chunks per question):
 7. **Map-reduce needs a termination guarantee.** Notes can be longer than their input, so each reduce round is forced to at least halve the number of batches.
 8. **Measure, don't guess.** An eval script with expected answers caught regressions after every prompt or setting change.
 9. **Once the model is strong, search becomes the bottleneck.** GLM 5.3 and Llama failed the same question because neither ever saw the right chunk. A search-only test (no LLM calls, so free and fast) showed a newer embedding model fixed it, and that hybrid keyword search, which sounded promising, didn't help on these documents.
-10. **Vectors from different embedding models can't be mixed.** Each model gets its own index, and changing the model means re-indexing.
+10. **"Best practice" add-ons can make things worse.** A re-ranker is the textbook next step, but all three I tried ranked spreadsheet rows lower and lost correct answers from the top 3. What helps depends on your documents, which is why the search-only test exists.
+11. **Vectors from different embedding models can't be mixed.** Each model gets its own index, and changing the model means re-indexing.
 
 ## Limitations
 
@@ -182,4 +186,4 @@ As a comparison, create a Project in claude.ai, upload the same files, and paste
 - [x] Phase 6: Streamlit UI
 - [x] Phase 7: Edge cases, follow-up questions, tests, docs
 - [x] Free cloud models (OpenRouter) and a better embedding model
-- [ ] Ideas: OCR for scanned PDFs, hosting on Streamlit Cloud, a re-ranking model for search
+- [ ] Ideas: OCR for scanned PDFs, hosting on Streamlit Cloud, a re-ranker fine-tuned for tables
