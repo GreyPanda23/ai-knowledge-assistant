@@ -7,25 +7,37 @@ BASE_DIR = Path(__file__).parent
 # --- LLM ---
 # Each choice is (backend, model id). The app's sidebar lets you switch between them;
 # DEFAULT_MODEL is used by the command-line tools and when the app starts.
-# Free OpenRouter models change often: see https://openrouter.ai/models?max_price=0
+# The backend is "ollama" (this computer) or a cloud service from PROVIDERS below.
+# Free models change often: https://openrouter.ai/models?max_price=0 and https://console.groq.com/docs/models
 # Measured on the sample documents (Dec 2026): GLM 5.3 6/6 eval, 11/12 harder set, ~2-3 s per answer;
 # Nemotron 6/6, ~4-9 s; Gemma was rate-limited upstream (shared free pool) when tested.
+# The order matters: when the chosen model is busy, the other cloud models are tried in this order. Groq is last:
+# its free plan allows only 100 requests a day, and in the data analyst it was less accurate than GLM.
 MODEL_CHOICES = {
     "GLM 5.3 · OpenRouter (free)": ("openrouter", "z-ai/glm-5.3:free"),
     "Gemma 4 31B · OpenRouter (free)": ("openrouter", "google/gemma-4-31b-it:free"),
     "Nemotron 3 Ultra · OpenRouter (free)": ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
+    "GPT-OSS 120B · Groq (free)": ("groq", "openai/gpt-oss-120b"),
     "Llama 3.2 3B · local (offline, private)": ("ollama", "llama3.2:3b"),
 }
 DEFAULT_MODEL = "GLM 5.3 · OpenRouter (free)"
+SWITCH_WHEN_BUSY = True          # try the other cloud models when the chosen one is busy
+BUSY_PAUSE = 120                 # seconds before a busy model is tried first again
 LLM_TEMPERATURE = 0.1            # low = stick closely to the documents
 
 # Ollama (local): runs on this Mac, nothing leaves it.
 OLLAMA_HOST = "http://localhost:11434"
 LLM_CONTEXT_TOKENS = 8192        # how much text the local model can see at once
 
-# OpenRouter (cloud): the key comes from the OPENROUTER_API_KEY environment variable,
-# loaded from .env (git-ignored). Excerpts you ask about are sent to the model provider.
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# Free cloud services with an OpenAI-style API. Each has its own free key, in .env (git-ignored) or the app's Secrets
+# on Streamlit Cloud, and its own limits. Excerpts you ask about are sent to the service and the model's maker.
+# "check" is a page that answers 401 for a wrong key. No credit card on either account means nothing can be charged.
+PROVIDERS = {
+    "openrouter": {"name": "OpenRouter", "url": "https://openrouter.ai/api/v1", "check": "/key",
+                   "key": "OPENROUTER_API_KEY", "example": "sk-or-...", "signup": "https://openrouter.ai/keys"},
+    "groq": {"name": "Groq", "url": "https://api.groq.com/openai/v1", "check": "/models",
+             "key": "GROQ_API_KEY", "example": "gsk_...", "signup": "https://console.groq.com/keys"},
+}
 ENV_FILE = BASE_DIR / ".env"
 
 # --- Embeddings (turn text into vectors for similarity search) ---

@@ -119,3 +119,26 @@ def test_local_models_hidden_when_ollama_unreachable(monkeypatch):
     assert not at.exception
     assert all("local" not in o for o in at.sidebar.selectbox[0].options)
     assert any("Ollama isn't running" in c.value for c in at.sidebar.caption)
+
+
+@pytest.mark.parametrize("keys, shown", [
+    ({"OPENROUTER_API_KEY"}, {"openrouter", "ollama"}),
+    ({"OPENROUTER_API_KEY", "GROQ_API_KEY"}, {"openrouter", "groq", "ollama"}),
+    (set(), {"openrouter", "groq", "ollama"}),   # no key at all: all stay, so choosing one explains how to add one
+])
+def test_cloud_models_appear_only_with_their_key(monkeypatch, keys, shown):
+    for provider in config.PROVIDERS.values():
+        if provider["key"] in keys:
+            monkeypatch.setenv(provider["key"], "test-key")
+        else:
+            monkeypatch.delenv(provider["key"], raising=False)
+    at = start()
+    backends = {config.MODEL_CHOICES[label][0] for label in at.selectbox(key="model").options}
+    assert backends == shown
+
+
+def test_the_answer_names_a_stand_in_model(monkeypatch):
+    monkeypatch.setattr(llm, "answered_by", lambda: "openai/gpt-oss-120b")
+    at = index_samples(start())
+    at.chat_input[0].set_value("What is the notice period?").run()
+    assert any("Answered by openai/gpt-oss-120b" in c.value for c in at.caption)

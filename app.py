@@ -17,10 +17,11 @@ from assistant.vector_store import VectorStore
 
 st.set_page_config(page_title="Knowledge Assistant", page_icon="📚", layout="wide")
 
-# On Streamlit Cloud the key comes from the app's Secrets settings instead of .env.
+# On Streamlit Cloud the keys come from the app's Secrets settings instead of .env.
 try:
-    if "OPENROUTER_API_KEY" in st.secrets:
-        os.environ.setdefault("OPENROUTER_API_KEY", st.secrets["OPENROUTER_API_KEY"])
+    for provider in config.PROVIDERS.values():
+        if provider["key"] in st.secrets:
+            os.environ.setdefault(provider["key"], st.secrets[provider["key"]])
 except Exception:   # no secrets file when running locally: .env is used instead
     pass
 
@@ -59,9 +60,21 @@ state.setdefault("summary", None)
 state.setdefault("comparison", None)
 @st.cache_data(ttl=60, show_spinner=False)
 def model_options() -> list[str]:
-    """All models, minus local ones when Ollama isn't reachable (e.g. on Streamlit Cloud)."""
+    """Local models only when Ollama is reachable (never on Streamlit Cloud), and cloud models only when their
+    service's key is set. With no key at all, they all stay, so choosing one explains how to add a key."""
     local_ok = llm.ollama_available()
+    usable = [label for label, (backend, _) in config.MODEL_CHOICES.items()
+              if (backend == "ollama" and local_ok) or (backend != "ollama" and llm.has_key(backend))]
+    if any(config.MODEL_CHOICES[label][0] != "ollama" for label in usable):
+        return usable
     return [label for label, (backend, _) in config.MODEL_CHOICES.items() if backend != "ollama" or local_ok]
+
+
+def stand_in_note() -> str:
+    """Says which model answered when the chosen one was busy and another stepped in, else ''."""
+    if llm.active().backend != "ollama" and llm.answered_by() != llm.active().name:
+        return f"Answered by {llm.answered_by()}, because {llm.active().name} was busy."
+    return ""
 
 
 options = model_options() or [config.DEFAULT_MODEL]
@@ -139,8 +152,10 @@ with st.sidebar:
     if llm.active().backend == "ollama":
         st.caption("Runs on this computer. Your documents never leave it.")
     else:
-        st.caption("Cloud model: the excerpts you ask about are sent to OpenRouter and the model "
-                   "provider. Free models may log prompts. Use the local model for private documents.")
+        service = config.PROVIDERS[llm.active().backend]["name"]
+        st.caption(f"Cloud model: the excerpts you ask about are sent to {service} and the model's maker. If it's "
+                   "busy, another free cloud model steps in. Free models may log prompts. Use the local model "
+                   "for private documents.")
 
 # --- Main area ---------------------------------------------------------------
 
@@ -155,6 +170,8 @@ with chat_tab:
             if msg.get("query"):
                 st.caption(f"🔎 Searched for: {msg['query']}")
             st.markdown(msg["content"])
+            if msg.get("note"):
+                st.caption(msg["note"])
             show_sources(msg.get("sources", []))
     if state.messages and st.button("Clear chat"):
         state.messages = []
@@ -182,6 +199,9 @@ with chat_tab:
             except llm.LLMUnavailable as e:
                 results, text = [], f"⚠️ {e}"
                 st.error(text)
+            note = stand_in_note() if results else ""
+            if note:
+                st.caption(note)
             cited = find_citations(text, results)
             sources = [
                 {"citation": r.chunk.citation, "text": r.chunk.text, "score": r.score,
@@ -191,7 +211,7 @@ with chat_tab:
             if text.strip() == NOT_FOUND:
                 st.caption("Tip: try rephrasing, or check that the right document is indexed.")
             show_sources(sources)
-        state.messages.append({"role": "assistant", "content": text, "sources": sources,
+        state.messages.append({"role": "assistant", "content": text, "sources": sources, "note": note,
                                "query": query if query and query != question else None})
 
 with summary_tab:
@@ -206,7 +226,7 @@ with summary_tab:
                 try:
                     result = summarize_document(doc, store, style or "short", on_progress=status.write)
                     state.summary = {"doc": doc, "text": result.text, "calls": result.llm_calls,
-                                     "chunks": len(result.chunks)}
+                                     "chunks": len(result.chunks), "note": stand_in_note()}
                     status.update(label="Done", state="complete", expanded=False)
                 except (llm.LLMUnavailable, ValueError) as e:
                     status.update(label="Failed", state="error")
@@ -216,6 +236,8 @@ with summary_tab:
             st.subheader(s["doc"])
             st.markdown(s["text"])
             st.caption(f"{s['chunks']} chunk(s) read · {s['calls']} model call(s)")
+            if s.get("note"):
+                st.caption(s["note"])
 
 with compare_tab:
     if len(docs) < 2:
@@ -228,10 +250,13 @@ with compare_tab:
             with st.spinner("Comparing…"):
                 try:
                     result = compare_documents(chosen, store, topic)
-                    state.comparison = {"docs": chosen, "topic": result.topic, "text": result.text}
+                    state.comparison = {"docs": chosen, "topic": result.topic, "text": result.text,
+                                        "note": stand_in_note()}
                 except (llm.LLMUnavailable, ValueError) as e:
                     st.error(str(e))
         if state.comparison:
             c = state.comparison
             st.caption(f"Comparing {', '.join(c['docs'])} on: {c['topic']}")
             st.markdown(c["text"])
+            if c.get("note"):
+                st.caption(c["note"])

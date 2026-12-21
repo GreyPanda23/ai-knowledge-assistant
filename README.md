@@ -6,7 +6,7 @@ summarise long files and compare what different files say, with a citation for e
 **Live app:** https://ai-knowledge-assistant-vfmmvxyuz9rt6zimr7vznu.streamlit.app/ (hosted on Streamlit Community Cloud; starts empty, so upload your own files)
 
 Pick the model in the sidebar:
-- **Free cloud models through [OpenRouter](https://openrouter.ai)** (GLM 5.3 by default, Gemma 4, Nemotron): much smarter and faster. They need a free key, and the excerpts you ask about are sent to the model provider.
+- **Free cloud models through [OpenRouter](https://openrouter.ai)** (GLM 5.3 by default, Gemma 4, Nemotron) **and [Groq](https://groq.com)** (GPT-OSS 120B, optional): much smarter and faster. They need free keys, and the excerpts you ask about are sent to the model provider. If the chosen model is busy, another free cloud model steps in and the app says which one answered.
 - **A local model through [Ollama](https://ollama.com)** (Llama 3.2 3B): works offline and nothing leaves your machine, but it's small and slow on 8 GB.
 
 The search index (ChromaDB) is always local.
@@ -20,7 +20,7 @@ The search index (ChromaDB) is always local.
 | **Follow-up questions** | "And in 2024?" is rewritten to "What was Northwind's revenue in 2024?" before searching |
 | **Summarise** | Short (5 bullets) or detailed. Long documents use map-reduce so they fit the model. |
 | **Compare** | 2 or more documents on a topic: a table, similarities and side-by-side differences, plus sources |
-| **Choose your model** | Free OpenRouter cloud models, or a local offline model for private documents |
+| **Choose your model** | Free OpenRouter and Groq cloud models, or a local offline model for private documents |
 
 ## Using the app
 
@@ -79,8 +79,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # 3. Free cloud models (optional but recommended)
-#    Create a key at https://openrouter.ai/keys, then:
-cp .env.example .env          # and paste your key into .env (it's git-ignored)
+#    Create a key at https://openrouter.ai/keys (and, optionally, https://console.groq.com/keys), then:
+cp .env.example .env          # and paste your keys into .env (it's git-ignored)
 
 # 4. Run the app
 streamlit run app.py
@@ -110,13 +110,14 @@ The app runs online with the OpenRouter models (the local Ollama model is hidden
 3. **Advanced settings:** Python **3.12**, and under **Secrets** paste:
    ```toml
    OPENROUTER_API_KEY = "sk-or-..."
+   GROQ_API_KEY = "gsk_..."      # optional: a second free service, used when OpenRouter is busy
    ```
 4. Click **Deploy**. The first build takes a few minutes (PyTorch comes from the CPU-only index in `requirements.txt`, about 210 MB).
 
 Things to know:
-- **Who can use it:** apps from a private repository are private; invite viewers under *Share*. Everyone who uses the app spends **your** OpenRouter quota.
+- **Who can use it:** apps from a private repository are private; invite viewers under *Share*. Everyone who uses the app spends **your** free OpenRouter and Groq limits.
 - **Documents don't persist:** the server's disk is wiped when the app restarts or sleeps, so upload files again after that. `samples/` isn't in the repository.
-- **Privacy:** uploaded files live on Streamlit's servers while the app runs, and the excerpts you ask about go to OpenRouter.
+- **Privacy:** uploaded files live on Streamlit's servers while the app runs, and the excerpts you ask about go to OpenRouter or Groq.
 
 ## Project structure
 
@@ -128,7 +129,7 @@ assistant/
   loaders.py            Read PDF / DOCX / XLSX / CSV / TXT / MD into sections with locations
   chunking.py           Split sections into overlapping chunks
   vector_store.py       Embeddings + ChromaDB (+ optional BM25 hybrid / re-ranker): add, skip unchanged, search
-  llm.py                OpenRouter + Ollama backends with clear fix-it errors
+  llm.py                OpenRouter, Groq and Ollama backends, switching when busy, clear fix-it errors
   qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
   compare.py            Per-document retrieval and comparison
@@ -188,7 +189,7 @@ Hybrid search and re-ranking are both built in (`HYBRID_SEARCH`, `RERANKER_MODEL
 - **Local model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
-- **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day (1,000 a day after buying $10 of credits), and free models are sometimes withdrawn.
+- **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day, and free models are sometimes withdrawn. Groq's free GPT-OSS 120B allows 100 requests a day and about 8,000 tokens a minute. When one is busy or used up, the app tries the others; at peak times all can be busy.
 - **Privacy:** cloud models receive the excerpts you ask about. Use the local model for private documents.
 
 ## Compare with Claude Projects

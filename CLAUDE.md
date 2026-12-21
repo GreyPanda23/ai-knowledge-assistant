@@ -5,7 +5,7 @@ This is a learning project (beginner–intermediate), so keep the code simple an
 and explain RAG concepts when making design choices.
 
 ## Hard constraints
-- **No paid APIs.** Models are listed in `config.MODEL_CHOICES`: free OpenRouter models (key in git-ignored `.env`, never committed) plus local Ollama `llama3.2:3b` as the offline/private option. All LLM calls go through `assistant/llm.py`.
+- **No paid APIs.** Models are listed in `config.MODEL_CHOICES`: free OpenRouter and Groq models (`config.PROVIDERS`; keys in git-ignored `.env`, never committed) plus local Ollama `llama3.2:3b` as the offline/private option. All LLM calls go through `assistant/llm.py`.
 - Never print, log or commit the contents of `.env`.
 - Target machine: Apple M1, **8 GB RAM**. Keep memory use low: small embedding model, few chunks per prompt.
 - The model's context is about 8k tokens. Keep each prompt within budget: Q&A sends at most `config.TOP_K` chunks, Compare at most `config.COMPARE_MAX_CHUNKS`, and Summarise batches to `config.SUMMARY_BATCH_CHARS` (map-reduce).
