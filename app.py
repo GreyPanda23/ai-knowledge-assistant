@@ -203,12 +203,29 @@ with st.sidebar:
     if llm.active().backend == "ollama":
         st.caption("Runs on this computer. Your documents never leave it.")
     else:
+        # Permission covers the documents there were when it was given: a new file needs asking again.
+        # (Reset before the toggle is drawn: Streamlit doesn't allow changing a widget's value after that.)
+        if state.get("allow_ai") and not set(docs) <= state.get("allowed_docs", set()):
+            state.allow_ai = False
+            state.permission_reset = True
+        st.toggle("Let the AI read these documents", key="allow_ai",
+                  on_change=lambda: state.update(allowed_docs=set(store.list_documents())),
+                  help="Needed for Chat, Summarise and Compare with a cloud model. It turns off when you add a file.")
+        if state.pop("permission_reset", False):
+            st.caption("⚠️ Turned off because you added a file. Turn it on again to include it.")
         service = config.PROVIDERS[llm.active().backend]["name"]
-        st.caption(f"Cloud model: the excerpts you ask about are sent to {service} and the model's maker. If it's "
-                   "busy, another free cloud model steps in. Free models may log prompts. Use the local model "
-                   "for private documents.")
+        st.caption(f"When on, text from your documents goes to {service} and the company that made the model (if "
+                   "it's busy, another free cloud model, on OpenRouter or Groq, steps in): the passages that match "
+                   "each question and your recent questions in Chat, the whole document in Summarise, and matching "
+                   "passages of each document in Compare. Free models may keep what they're sent. For private "
+                   "documents, use the local model.")
 
 # --- Main area ---------------------------------------------------------------
+
+# The AI may read the documents with a local model, or with a cloud model after the visitor said yes.
+may_send = llm.active().backend == "ollama" or bool(state.get("allow_ai"))
+ASK_FIRST = ("To use a cloud model, turn on **Let the AI read these documents** in the sidebar first, "
+             "or choose the local model.")
 
 st.title("📚 Personal Knowledge Assistant")
 chat_tab, summary_tab, compare_tab = st.tabs(["💬 Chat", "📝 Summarise", "⚖️ Compare"])
@@ -228,7 +245,9 @@ with chat_tab:
         state.messages = []
         st.rerun()
 
-    question = st.chat_input("Ask about your documents…", disabled=not docs or bool(problem))
+    if docs and not may_send:
+        st.info(ASK_FIRST)
+    question = st.chat_input("Ask about your documents…", disabled=not docs or bool(problem) or not may_send)
     if question:
         # Earlier (question, answer) pairs, so follow-ups like "and in 2024?" can be understood.
         msgs = state.messages
@@ -277,7 +296,9 @@ with summary_tab:
         doc = st.selectbox("Document", list(docs))
         style = st.segmented_control("Length", ["short", "detailed"], default="short",
                                      format_func=str.capitalize)
-        if st.button("Summarise", type="primary", disabled=bool(problem)):
+        if not may_send:
+            st.info(ASK_FIRST)
+        if st.button("Summarise", type="primary", disabled=bool(problem) or not may_send):
             with st.status("Summarising…", expanded=True) as status:
                 try:
                     result = summarize_document(doc, store, style or "short", on_progress=status.write)
@@ -302,7 +323,9 @@ with compare_tab:
         chosen = st.multiselect("Documents (2 or more)", list(docs))
         topic = st.text_input("Compare on", placeholder="e.g. payment terms, penalties, termination "
                                                        "(leave blank for key facts and figures)")
-        if st.button("Compare", type="primary", disabled=len(chosen) < 2 or bool(problem)):
+        if not may_send:
+            st.info(ASK_FIRST)
+        if st.button("Compare", type="primary", disabled=len(chosen) < 2 or bool(problem) or not may_send):
             with st.spinner("Comparing…"):
                 try:
                     result = compare_documents(chosen, store, topic)

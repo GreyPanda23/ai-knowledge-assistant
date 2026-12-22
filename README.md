@@ -191,7 +191,7 @@ Hybrid search and re-ranking are both built in (`HYBRID_SEARCH`, `RERANKER_MODEL
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
 - **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day, and free models are sometimes withdrawn. Groq's free GPT-OSS 120B allows 100 requests a day and about 8,000 tokens a minute. When one is busy or used up, the app tries the others; at peak times all can be busy.
-- **Privacy:** cloud models receive the excerpts you ask about. Use the local model for private documents.
+- **Privacy:** with a cloud model, the app asks first: Chat, Summarise and Compare stay locked until you turn on **Let the AI read these documents**, which turns off again when you add a file. Cloud models then receive the excerpts you ask about (Summarise sends the whole document). Use the local model for private documents. The command-line tools don't ask; they're for your own computer.
 
 ## Compare with Claude Projects
 
