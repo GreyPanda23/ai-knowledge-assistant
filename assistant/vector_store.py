@@ -203,6 +203,10 @@ class VectorStore:
             counts[meta["source"]] = counts.get(meta["source"], 0) + 1
         return dict(sorted(counts.items()))
 
+    def chunk_locations(self, source: str) -> list[str]:
+        """The location of every chunk of one file, e.g. "sheet 'Sales', rows 2-21" (no text, so it's quick)."""
+        return [m["location"] for m in self.collection.get(where={"source": source}, include=["metadatas"])["metadatas"]]
+
     def get_document_chunks(self, source: str) -> list[Chunk]:
         """All chunks of one file in reading order (used for summarising)."""
         data = self.collection.get(where={"source": source}, include=["documents", "metadatas"])

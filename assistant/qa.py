@@ -15,6 +15,7 @@ import re
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import config
 from assistant import llm
@@ -66,6 +67,51 @@ Rules:
 4. Copy numbers exactly as written. Do not calculate new numbers unless the question asks for a calculation.
 5. If excerpts disagree, say so and cite both.
 6. Be concise: answer first, then any short supporting detail. Do not mention "excerpts"."""
+
+
+# --- Calculations over spreadsheets go to the AI Data Analyst ---
+# Search shows the model a few chunks of about 20 rows each. That's fine for looking up a row, but a total, average
+# or "highest" over a bigger sheet would be computed from the rows it happened to see: a confident, wrong number.
+# The AI Data Analyst calculates such answers from every row with pandas/SQL, so those questions are sent there.
+SPREADSHEETS = {".xlsx", ".csv"}
+CALCULATION = re.compile(
+    r"\b(total|totals|sum|average|avg|mean|median|overall|altogether|how many|how much|count|number of|"
+    r"highest|lowest|largest|smallest|biggest|most|least|maximum|minimum|max|min|top|bottom|rank|ranking|"
+    r"trend|trends|growth|grow|grew|increase|increased|decrease|decreased|change|changed|percentage|percent|share|"
+    r"per (?:month|year|quarter|week|day|region|product|customer)|by (?:month|year|quarter|week|region|product|customer))\b",
+    re.IGNORECASE)
+# An order number, invoice code or other ID means "look up these rows", not "calculate over the sheet".
+# Years (2025) and quarters (Q4) don't count: "total revenue in 2025" is still a calculation.
+IDENTIFIER = re.compile(r"\b(?:[A-Za-z]+-\d+[\w-]*|[A-Za-z]{2,}\d{3,}|(?!(?:19|20)\d\d\b)\d{3,})\b")
+SPREADSHEET_MATH = ("This needs a calculation across {sheet}, and I can only read a few rows of it at a time, so I "
+                    "could give you a wrong number. The AI Data Analyst calculates answers like this from every row. "
+                    "Here I can still look up specific rows, for example by an order number.")
+
+
+def partly_seen_sheet(question: str, results: list[SearchResult], store: VectorStore) -> str | None:
+    """If the question asks for a calculation over a spreadsheet the model would only see part of, name that sheet.
+    A sheet whose rows were all retrieved is fine: then the model sees all of it."""
+    if not CALCULATION.search(question) or IDENTIFIER.search(question):
+        return None
+    shown: dict[tuple[str, str], int] = {}
+    for r in results:
+        if Path(r.chunk.source).suffix.lower() in SPREADSHEETS:
+            key = (r.chunk.source, _sheet(r.chunk.location))
+            shown[key] = shown.get(key, 0) + 1
+    for (source, sheet), count in shown.items():
+        in_library = sum(1 for loc in store.chunk_locations(source) if _sheet(loc) == sheet)
+        if in_library > count:
+            return f"{source} ({sheet})" if sheet else source
+    return None
+
+
+def _sheet(location: str) -> str:
+    """"sheet 'Sales', rows 2-21" -> "sheet 'Sales'"; a CSV's "rows 2-21" -> ""."""
+    return location.rsplit("rows", 1)[0].strip(" ,")
+
+
+def is_spreadsheet_redirect(text: str) -> bool:
+    return text.startswith(SPREADSHEET_MATH.split("{sheet}")[0])
 
 
 @dataclass
@@ -157,6 +203,9 @@ def answer_question(question: str, store: VectorStore, k: int = config.TOP_K,
     results = retrieve_for(query, store, k, sources)
     if not results:
         return Answer(NOT_FOUND, query=query)   # nothing relevant: don't even ask the LLM
+    sheet = partly_seen_sheet(query, results, store)
+    if sheet:
+        return Answer(SPREADSHEET_MATH.format(sheet=sheet), results, query=query)   # no AI call either
     text = tidy(llm.chat(SYSTEM_PROMPT, build_prompt(query, results)))
     return Answer(text, results, find_citations(text, results), query)
 
@@ -167,6 +216,9 @@ def stream_answer(question: str, store: VectorStore, k: int = config.TOP_K,
     results = retrieve_for(question, store, k, sources)
     if not results:
         return [], iter([NOT_FOUND])
+    sheet = partly_seen_sheet(question, results, store)
+    if sheet:
+        return results, iter([SPREADSHEET_MATH.format(sheet=sheet)])
     return results, llm.chat_stream(SYSTEM_PROMPT, build_prompt(question, results))
 
 

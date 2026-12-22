@@ -255,3 +255,23 @@ def test_the_local_model_needs_no_permission():
     local = next(label for label, (backend, _) in config.MODEL_CHOICES.items() if backend == "ollama")
     at.sidebar.selectbox(key="model").select(local).run()
     assert not at.sidebar.toggle and not at.chat_input[0].disabled
+
+
+# --- Spreadsheet calculations and the companion app ---
+
+def test_a_spreadsheet_calculation_offers_the_data_analyst(monkeypatch, fake_sent):
+    monkeypatch.setattr(config, "SAVED_LIBRARY", False)
+    rows = "\n".join(f"ORD-{i:04d},{['UAE', 'KSA'][i % 2]},{100 + i}" for i in range(200))
+    at = allow(upload(start(), "orders.csv", ("order_id,region,revenue\n" + rows).encode()))
+    assert any("For totals, averages and trends" in c.value for c in at.sidebar.caption)
+    at.chat_input[0].set_value("What was total revenue?").run()
+    assert not at.exception
+    assert "I can only read a few rows" in at.chat_message[1].markdown[0].value
+    buttons = at.get("link_button")
+    assert buttons and all(config.DATA_ANALYST_URL in str(b.proto) for b in buttons)
+    assert fake_sent == []                                    # the AI wasn't asked to guess
+
+
+def test_the_companion_app_is_linked():
+    at = start()
+    assert any(config.DATA_ANALYST_URL in c.value for c in at.sidebar.caption)

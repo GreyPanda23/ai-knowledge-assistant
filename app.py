@@ -15,7 +15,8 @@ from assistant import llm
 from assistant.compare import compare_documents
 from assistant.libraries import LIBRARIES
 from assistant.loaders import UnsupportedFileError
-from assistant.qa import NOT_FOUND, condense_question, find_citations, stream_answer, tidy
+from assistant.qa import (NOT_FOUND, SPREADSHEETS, condense_question, find_citations, is_spreadsheet_redirect,
+                          stream_answer, tidy)
 from assistant.summarize import summarize_document
 from assistant.vector_store import VectorStore
 
@@ -179,6 +180,9 @@ with st.sidebar:
                        "and uploads/ folders (needed again after changing the embedding model).")
         else:
             st.caption("No documents yet. Upload files above.")
+    if any(Path(name).suffix.lower() in SPREADSHEETS for name in docs):
+        st.caption(f"📊 Spreadsheets: good for looking up rows here. For totals, averages and trends, use the "
+                   f"[AI Data Analyst]({config.DATA_ANALYST_URL}), which calculates from every row.")
     for name, chunks in docs.items():
         col_name, col_delete = st.columns([5, 1])
         col_name.markdown(md_escape(name))
@@ -220,6 +224,10 @@ with st.sidebar:
                    "passages of each document in Compare. Free models may keep what they're sent. For private "
                    "documents, use the local model.")
 
+    st.divider()
+    st.caption(f"Companion app: the [AI Data Analyst]({config.DATA_ANALYST_URL}) checks and analyses CSV and Excel "
+               "files, calculating every number from the data.")
+
 # --- Main area ---------------------------------------------------------------
 
 # The AI may read the documents with a local model, or with a cloud model after the visitor said yes.
@@ -233,11 +241,13 @@ chat_tab, summary_tab, compare_tab = st.tabs(["💬 Chat", "📝 Summarise", "�
 with chat_tab:
     if not docs:
         st.info("Add some documents in the sidebar to get started.")
-    for msg in state.messages:
+    for i, msg in enumerate(state.messages):
         with st.chat_message(msg["role"]):
             if msg.get("query"):
                 st.caption(f"🔎 Searched for: {msg['query']}")
             st.markdown(msg["content"])
+            if msg["role"] == "assistant" and is_spreadsheet_redirect(msg["content"]):
+                st.link_button("Open the AI Data Analyst ↗", config.DATA_ANALYST_URL, key=f"analyst_{i}")
             if msg.get("note"):
                 st.caption(msg["note"])
             show_sources(msg.get("sources", []))
@@ -285,6 +295,8 @@ with chat_tab:
             ]
             if text.strip() == NOT_FOUND:
                 st.caption("Tip: try rephrasing, or check that the right document is indexed.")
+            if is_spreadsheet_redirect(text):
+                st.link_button("Open the AI Data Analyst ↗", config.DATA_ANALYST_URL, key="analyst_new")
             show_sources(sources)
         state.messages.append({"role": "assistant", "content": text, "sources": sources, "note": note,
                                "query": query if query and query != question else None})
@@ -311,6 +323,9 @@ with summary_tab:
         if state.summary:
             s = state.summary
             st.subheader(md_escape(s["doc"]))
+            if Path(s["doc"]).suffix.lower() in SPREADSHEETS:
+                st.caption(f"This describes the spreadsheet. Totals or averages in it come from the rows the AI read; "
+                           f"for exact figures use the [AI Data Analyst]({config.DATA_ANALYST_URL}).")
             st.markdown(no_links(s["text"]))
             st.caption(f"{s['chunks']} chunk(s) read · {s['calls']} model call(s)")
             if s.get("note"):

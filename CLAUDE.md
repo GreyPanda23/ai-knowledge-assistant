@@ -24,6 +24,7 @@ and explain RAG concepts when making design choices.
 - Two library modes (`config.SAVED_LIBRARY`): saved on disk for the user's own computer (`SAVED_LIBRARY=true` in `.env`), and private in-memory libraries per visitor (`assistant/libraries.py`), the default, for the hosted app. Never use `st.cache_resource`/`st.cache_data` for anything holding a visitor's documents, and never call `drop_other_collections` in private mode.
 - Text from documents or the AI goes through `no_links()` before `st.markdown`, file names through `md_escape()`.
 - In the app, every AI call with a cloud model must be behind `may_send` (the "Let the AI read these documents" toggle, which resets when a file is added). The local model needs no permission.
+- Don't let the model calculate over spreadsheets it only partly sees: `qa.partly_seen_sheet` redirects those questions to the AI Data Analyst (`config.DATA_ANALYST_URL`) without an AI call.
 
 ## Commands
 - Install: `.venv/bin/pip install -r requirements.txt`

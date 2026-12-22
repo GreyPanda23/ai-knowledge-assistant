@@ -5,6 +5,10 @@ summarise long files and compare what different files say, with a citation for e
 
 **Live app:** https://ai-knowledge-assistant-vfmmvxyuz9rt6zimr7vznu.streamlit.app/ (hosted on Streamlit Community Cloud; starts empty, so upload your own files)
 
+**Companion app:** [AI Data Analyst](https://github.com/GreyPanda23/ai-data-analyst) checks and analyses CSV and Excel files,
+computing every number with pandas and SQL. This assistant reads only a few rows of a spreadsheet per question, so it sends
+totals, averages and trends there instead of guessing (see *Known limits*).
+
 Pick the model in the sidebar:
 - **Free cloud models through [OpenRouter](https://openrouter.ai)** (GLM 5.3 by default, Gemma 4, Nemotron) **and [Groq](https://groq.com)** (GPT-OSS 120B, optional): much smarter and faster. They need free keys, and the excerpts you ask about are sent to the model provider. If the chosen model is busy, another free cloud model steps in and the app says which one answered.
 - **A local model through [Ollama](https://ollama.com)** (Llama 3.2 3B): works offline and nothing leaves your machine, but it's small and slow on 8 GB.
@@ -189,6 +193,7 @@ Hybrid search and re-ranking are both built in (`HYBRID_SEARCH`, `RERANKER_MODEL
 - **Search still misses some paraphrases:** "Can employees work from home?" doesn't find "Hybrid work is allowed up to 2 days per week". Changing the embedding model needs a re-index (sidebar button).
 - **Local model:** good at direct facts; weaker at inference ("a third plant opened" isn't turned into "3 plants") and arithmetic. Sometimes rewords the location inside a citation (the right file, a slightly different page or row label).
 - **No OCR:** scanned PDFs and images have no text layer. The app now says so instead of indexing nothing.
+- **Spreadsheets: lookups yes, calculations no.** The model sees about 3 blocks of 20 rows per question. A question asking for a total, average, count, maximum or trend over a sheet it can only partly see gets a fixed reply pointing to the AI Data Analyst, with no AI call. Lookups (for example by an order number) and small sheets it sees completely are still answered. The check uses keywords, so unusual wording can slip past it.
 - **Same file name means the same document:** uploading `report.pdf` replaces any indexed `report.pdf`.
 - **Free cloud limits:** OpenRouter free models allow about 20 requests a minute and 50 a day, and free models are sometimes withdrawn. Groq's free GPT-OSS 120B allows 100 requests a day and about 8,000 tokens a minute. When one is busy or used up, the app tries the others; at peak times all can be busy.
 - **Privacy:** with a cloud model, the app asks first: Chat, Summarise and Compare stay locked until you turn on **Let the AI read these documents**, which turns off again when you add a file. Cloud models then receive the excerpts you ask about (Summarise sends the whole document). Use the local model for private documents. The command-line tools don't ask; they're for your own computer.

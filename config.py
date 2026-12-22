@@ -22,6 +22,9 @@ def _setting(name: str) -> str:
 SAVED_LIBRARY = _setting("SAVED_LIBRARY").lower() in {"1", "true", "yes"}
 PRIVATE_IDLE_MINUTES = 60      # a private library unused this long is deleted (visitors who left free their memory)
 
+# The companion app: spreadsheet calculations are sent there, because it computes them from every row.
+DATA_ANALYST_URL = "https://ai-data-analyst-b5xopjcjsmtqpydyrdtdes.streamlit.app/"
+
 # --- LLM ---
 # Each choice is (backend, model id). The app's sidebar lets you switch between them;
 # DEFAULT_MODEL is used by the command-line tools and when the app starts.
