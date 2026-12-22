@@ -4,12 +4,16 @@ UI only: all the logic lives in the assistant/ package.
 """
 
 import os
+import re
+import tempfile
+from pathlib import Path
 
 import streamlit as st
 
 import config
 from assistant import llm
 from assistant.compare import compare_documents
+from assistant.libraries import LIBRARIES
 from assistant.loaders import UnsupportedFileError
 from assistant.qa import NOT_FOUND, condense_question, find_citations, stream_answer, tidy
 from assistant.summarize import summarize_document
@@ -28,8 +32,43 @@ except Exception:   # no secrets file when running locally: .env is used instead
 
 @st.cache_resource(show_spinner="Loading search index…")
 def get_store() -> VectorStore:
-    # Cached so the database and embedding model load once, not on every click.
+    """The saved library on disk (SAVED_LIBRARY on). Cached so it loads once, not on every click.
+    cache_resource is shared by every session, which is fine on your own computer and wrong on a hosted app."""
     return VectorStore(persist_dir=config.CHROMA_DIR)
+
+
+def private_store() -> VectorStore:
+    """This visitor's own library (see assistant/libraries.py)."""
+    state.library, library, expired = LIBRARIES.get(state.get("library"))
+    if expired:
+        state.library_expired = True
+    return library
+
+
+def add_upload(name: str, data: bytes) -> int:
+    """Index an uploaded file. The saved library keeps a copy in uploads/; a private one keeps nothing on disk."""
+    name = Path(name).name                      # a file name only, never a path to somewhere else
+    if config.SAVED_LIBRARY:
+        config.UPLOAD_DIR.mkdir(exist_ok=True)
+        path = config.UPLOAD_DIR / name
+        path.write_bytes(data)
+        return store.add_file(path)
+    with tempfile.TemporaryDirectory() as folder:   # the loaders read files, so it exists for a moment only
+        path = Path(folder) / name
+        path.write_bytes(data)
+        return store.add_file(path)
+
+
+def md_escape(text: str) -> str:
+    """Show a file name literally. Otherwise a name like '[x](http://…).pdf' would become a link."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|~<>$:])", r"\\\1", text)
+
+
+def no_links(text: str) -> str:
+    """Keep the formatting of AI answers and document excerpts but drop pictures and links. A picture would make the
+    browser fetch it from someone else's server, and text in a document could ask the AI to add one."""
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
 
 
 def model_status() -> str | None:
@@ -48,12 +87,12 @@ def show_sources(sources: list[dict]) -> None:
     with st.expander(f"Sources ({len(sources)})"):
         for s in sources:
             mark = "✅ cited" if s["cited"] else "· shown to model"
-            st.markdown(f"**{s['citation']}** · {mark} · similarity {s['score']:.2f}")
-            st.caption(s["text"][:600] + ("…" if len(s["text"]) > 600 else ""))
+            st.markdown(f"**{md_escape(s['citation'])}** · {mark} · similarity {s['score']:.2f}")
+            st.caption(no_links(s["text"][:600]) + ("…" if len(s["text"]) > 600 else ""))
 
 
-store = get_store()
 state = st.session_state
+store = get_store() if config.SAVED_LIBRARY else private_store()
 state.setdefault("messages", [])        # chat history: {"role", "content", "sources"}
 state.setdefault("uploader_key", 0)     # changing the key empties the uploader after indexing
 state.setdefault("summary", None)
@@ -95,22 +134,26 @@ with st.sidebar:
         key=f"uploader_{state.uploader_key}",
     )
     if uploads:
-        config.UPLOAD_DIR.mkdir(exist_ok=True)
         with st.spinner(f"Indexing {len(uploads)} file(s)…"):
             for f in uploads:
-                path = config.UPLOAD_DIR / f.name
-                path.write_bytes(f.getvalue())
+                shown = md_escape(f.name)
                 try:
-                    added = store.add_file(path)
-                    st.toast(f"{f.name}: {added} chunks added" if added else f"{f.name}: already up to date")
+                    added = add_upload(f.name, f.getvalue())
+                    st.toast(f"{shown}: {added} chunks added" if added else f"{shown}: already up to date")
                 except (UnsupportedFileError, ValueError) as e:
-                    st.error(str(e))
+                    st.error(md_escape(str(e)))
                 except Exception as e:   # a corrupt file shouldn't crash the app
-                    st.error(f"Couldn't read {f.name}: {e}")
+                    st.error(f"Couldn't read {shown}: {md_escape(str(e))}")
         state.uploader_key += 1
         st.rerun()
 
-    if st.button("Index samples/ and uploads/", use_container_width=True,
+    if state.pop("library_expired", False):
+        st.info(f"Your documents were cleared after {config.PRIVATE_IDLE_MINUTES} minutes without use. "
+                "Upload them again to continue.")
+
+    # Indexing folders on the server is for the saved library only. Online, samples/ isn't there, and the clean-up
+    # of old indexes would delete other visitors' libraries.
+    if config.SAVED_LIBRARY and st.button("Index samples/ and uploads/", use_container_width=True,
                  help="Adds new or changed files. Also rebuilds the index after the embedding model changes."):
         with st.spinner("Indexing… (the first time after a model change can take a minute)"):
             added, errors = {}, {}
@@ -127,21 +170,29 @@ with st.sidebar:
 
     docs = store.list_documents()
     st.subheader(f"Indexed ({len(docs)})")
+    if not config.SAVED_LIBRARY:
+        st.caption(f"🔒 Private to you: other visitors can't see these documents. They're kept in memory only, "
+                   f"never saved, and deleted after {config.PRIVATE_IDLE_MINUTES} minutes without use.")
     if not docs:
-        st.caption("No documents yet. Upload files, or click the button above to index the samples/ "
-                   "and uploads/ folders (needed again after changing the embedding model).")
+        if config.SAVED_LIBRARY:
+            st.caption("No documents yet. Upload files, or click the button above to index the samples/ "
+                       "and uploads/ folders (needed again after changing the embedding model).")
+        else:
+            st.caption("No documents yet. Upload files above.")
     for name, chunks in docs.items():
         col_name, col_delete = st.columns([5, 1])
-        col_name.markdown(f"{name}  \n<small>{chunks} chunk(s)</small>", unsafe_allow_html=True)
-        if col_delete.button("🗑", key=f"del_{name}", help=f"Remove {name} from the index"):
+        col_name.markdown(md_escape(name))
+        col_name.caption(f"{chunks} chunk(s)")
+        if col_delete.button("🗑", key=f"del_{name}", help="Remove this file from the index"):
             store.delete_document(name)
-            (config.UPLOAD_DIR / name).unlink(missing_ok=True)   # uploaded copies only; samples/ is left alone
+            if config.SAVED_LIBRARY:   # uploaded copies only; samples/ is left alone
+                (config.UPLOAD_DIR / Path(name).name).unlink(missing_ok=True)
             st.rerun()
 
     st.divider()
     st.header("🤖 Model")
     st.selectbox("Answer with", options, key="model", label_visibility="collapsed")
-    if len(options) < len(config.MODEL_CHOICES):
+    if not any(config.MODEL_CHOICES[label][0] == "ollama" for label in options):
         st.caption("Local models are hidden because Ollama isn't running on this computer.")
     llm.use(state.model)
     problem = model_status()
@@ -195,7 +246,12 @@ with chat_tab:
                 if query != question:
                     st.caption(f"🔎 Searched for: {query}")
                 results, pieces = stream_answer(query, store)
-                text = tidy(st.write_stream(pieces))   # shows the answer word by word
+                box, text = st.empty(), ""
+                for piece in pieces:                   # shows the answer word by word, links and pictures removed
+                    text += piece
+                    box.markdown(no_links(text) + " ▌")
+                text = no_links(tidy(text))
+                box.markdown(text)
             except llm.LLMUnavailable as e:
                 results, text = [], f"⚠️ {e}"
                 st.error(text)
@@ -233,8 +289,8 @@ with summary_tab:
                     st.error(str(e))
         if state.summary:
             s = state.summary
-            st.subheader(s["doc"])
-            st.markdown(s["text"])
+            st.subheader(md_escape(s["doc"]))
+            st.markdown(no_links(s["text"]))
             st.caption(f"{s['chunks']} chunk(s) read · {s['calls']} model call(s)")
             if s.get("note"):
                 st.caption(s["note"])
@@ -256,7 +312,7 @@ with compare_tab:
                     st.error(str(e))
         if state.comparison:
             c = state.comparison
-            st.caption(f"Comparing {', '.join(c['docs'])} on: {c['topic']}")
-            st.markdown(c["text"])
+            st.caption(f"Comparing {md_escape(', '.join(c['docs']))} on: {md_escape(c['topic'])}")
+            st.markdown(no_links(c["text"]))
             if c.get("note"):
                 st.caption(c["note"])

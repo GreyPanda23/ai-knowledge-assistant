@@ -1,8 +1,26 @@
 """Central settings. Change values here instead of hunting through the code."""
 
+import os
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 BASE_DIR = Path(__file__).parent
+ENV_FILE = BASE_DIR / ".env"   # API keys and personal settings; git-ignored
+
+
+def _setting(name: str) -> str:
+    """A personal setting from the environment or .env (Streamlit Cloud's Secrets end up in the environment)."""
+    return (os.environ.get(name) or dotenv_values(ENV_FILE).get(name) or "").strip()
+
+
+# --- Where the app keeps documents ---
+# Saved library: one library on disk, kept between visits. Right on your own computer, where you're the only user.
+# Private libraries (the default): each visitor of the app gets their own, in memory, and nobody else can see it.
+# That's what a hosted app needs: with one shared library, every visitor could read everyone's uploads.
+# Private is the default so a new deployment is safe without extra settings; your .env turns the saved one on.
+SAVED_LIBRARY = _setting("SAVED_LIBRARY").lower() in {"1", "true", "yes"}
+PRIVATE_IDLE_MINUTES = 60      # a private library unused this long is deleted (visitors who left free their memory)
 
 # --- LLM ---
 # Each choice is (backend, model id). The app's sidebar lets you switch between them;
@@ -38,7 +56,6 @@ PROVIDERS = {
     "groq": {"name": "Groq", "url": "https://api.groq.com/openai/v1", "check": "/models",
              "key": "GROQ_API_KEY", "example": "gsk_...", "signup": "https://console.groq.com/keys"},
 }
-ENV_FILE = BASE_DIR / ".env"
 
 # --- Embeddings (turn text into vectors for similarity search) ---
 # Chosen with scripts/eval_retrieval.py (18 questions, with a 1,300-chunk PDF as distractors):

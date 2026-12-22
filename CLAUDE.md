@@ -21,6 +21,8 @@ and explain RAG concepts when making design choices.
 - Tests go in `tests/`, with tiny fixture files in `tests/fixtures/`. Unit tests must not need Ollama: monkeypatch `llm.chat` / `llm.chat_stream`. UI tests use Streamlit `AppTest` with temp `CHROMA_DIR`/`UPLOAD_DIR`.
 - Bump `config.INDEX_VERSION` whenever loading/chunking output changes, so existing indexes rebuild. Changing `EMBEDDING_MODEL` creates a new collection automatically (re-index via the sidebar button).
 - Never commit `chroma_db/`, `uploads/` or real documents in `samples/`.
+- Two library modes (`config.SAVED_LIBRARY`): saved on disk for the user's own computer (`SAVED_LIBRARY=true` in `.env`), and private in-memory libraries per visitor (`assistant/libraries.py`), the default, for the hosted app. Never use `st.cache_resource`/`st.cache_data` for anything holding a visitor's documents, and never call `drop_other_collections` in private mode.
+- Text from documents or the AI goes through `no_links()` before `st.markdown`, file names through `md_escape()`.
 
 ## Commands
 - Install: `.venv/bin/pip install -r requirements.txt`

@@ -92,7 +92,12 @@ class VectorStore:
                  collection_name: str | None = None,
                  embedding: Embedding | None = None,
                  hybrid: bool | None = None,
-                 reranker: str | None = "default"):
+                 reranker: str | None = "default",
+                 in_memory: bool = False):
+        """in_memory=True keeps the index in memory only, for one visitor of the hosted app: nothing is written to
+        disk, and it's gone when the app restarts. All in-memory stores share one space inside the app, so each
+        needs its own collection_name, and only the code holding this object can reach its documents."""
+        self.in_memory = in_memory
         self.embedding = embedding or default_embedding()
         self.hybrid = config.HYBRID_SEARCH if hybrid is None else hybrid
         self.reranker = config.RERANKER_MODEL if reranker == "default" else reranker   # None = off
@@ -101,9 +106,11 @@ class VectorStore:
         slug = re.sub(r"[^a-zA-Z0-9]+", "-", self.embedding.model).strip("-").lower()
         name = f"{collection_name or config.COLLECTION_NAME}-{slug}"[:60]
         # Telemetry off: nothing about your documents or usage leaves the machine.
-        self.client = chromadb.PersistentClient(
-            path=str(persist_dir or config.CHROMA_DIR), settings=Settings(anonymized_telemetry=False)
-        )
+        settings = Settings(anonymized_telemetry=False)
+        if in_memory:
+            self.client = chromadb.EphemeralClient(settings=settings)
+        else:
+            self.client = chromadb.PersistentClient(path=str(persist_dir or config.CHROMA_DIR), settings=settings)
         self.collection = self.client.get_or_create_collection(
             name,
             configuration={"hnsw": {"space": "cosine"}},
@@ -166,8 +173,19 @@ class VectorStore:
         self.collection.delete(where={"source": source})
         self._keyword_index = None
 
+    def drop(self) -> None:
+        """Delete this whole index (used when a visitor's private library is cleared)."""
+        try:
+            self.client.delete_collection(self.collection.name)
+        except Exception:   # already gone
+            pass
+        self._keyword_index = None
+
     def drop_other_collections(self) -> list[str]:
         """Delete indexes built with other embedding models (frees disk space). Returns their names."""
+        if self.in_memory:
+            # In memory, the other collections are other visitors' libraries, not old indexes.
+            raise RuntimeError("drop_other_collections is only for the saved library on disk")
         dropped = []
         for c in self.client.list_collections():
             name = c if isinstance(c, str) else c.name

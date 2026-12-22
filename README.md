@@ -116,8 +116,8 @@ The app runs online with the OpenRouter models (the local Ollama model is hidden
 
 Things to know:
 - **Who can use it:** apps from a private repository are private; invite viewers under *Share*. Everyone who uses the app spends **your** free OpenRouter and Groq limits.
-- **Documents don't persist:** the server's disk is wiped when the app restarts or sleeps, so upload files again after that. `samples/` isn't in the repository.
-- **Privacy:** uploaded files live on Streamlit's servers while the app runs, and the excerpts you ask about go to OpenRouter or Groq.
+- **Each visitor has a private library:** documents you upload are only visible to you, kept in memory (never saved to disk) and deleted after 60 minutes without use or when the app restarts. Other visitors can't see, search or delete them. `samples/` isn't in the repository.
+- **Privacy:** uploaded files are processed on Streamlit's servers, and the excerpts you ask about go to OpenRouter or Groq. Use the local version for confidential documents.
 
 ## Project structure
 
@@ -130,6 +130,7 @@ assistant/
   chunking.py           Split sections into overlapping chunks
   vector_store.py       Embeddings + ChromaDB (+ optional BM25 hybrid / re-ranker): add, skip unchanged, search
   llm.py                OpenRouter, Groq and Ollama backends, switching when busy, clear fix-it errors
+  libraries.py          A private in-memory library for each visitor of the hosted app
   qa.py                 Follow-up rewriting, grounded answers, citation matching
   summarize.py          Map-reduce summarisation
   compare.py            Per-document retrieval and comparison

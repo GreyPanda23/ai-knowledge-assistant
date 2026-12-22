@@ -157,3 +157,33 @@ def test_reranker_reorders_candidates(tmp_path, docs, monkeypatch):
     store.index_folder(docs)
     top = store.retrieve("How many days of leave?", k=2)
     assert [r.chunk.source for r in top] == ["sample.md", "sample.md"]   # re-ranker overrode vector order
+
+
+# --- In-memory libraries for visitors of the hosted app ---
+
+def test_in_memory_libraries_are_separate(docs):
+    import uuid
+    a = VectorStore(collection_name=f"test-{uuid.uuid4().hex[:12]}", in_memory=True)
+    b = VectorStore(collection_name=f"test-{uuid.uuid4().hex[:12]}", in_memory=True)
+    a.index_folder(docs)
+    assert a.list_documents() and not b.list_documents()
+    assert not b.retrieve("leave days")
+    with pytest.raises(RuntimeError):        # in memory, "other collections" are other visitors' libraries
+        a.drop_other_collections()
+    a.drop()
+    names = [c if isinstance(c, str) else c.name for c in b.client.list_collections()]
+    assert a.collection.name not in names and b.collection.name in names   # only a's library is gone
+
+
+def test_unused_libraries_are_deleted(monkeypatch, docs):
+    from assistant.libraries import PrivateLibraries
+    libraries = PrivateLibraries()
+    alice, alice_store, expired = libraries.get(None)
+    assert not expired and alice.startswith("visitor-")
+    alice_store.index_folder(docs)
+    assert libraries.get(alice)[1] is alice_store               # the same visitor gets the same library back
+    libraries.make_idle(alice)
+    bob, _, _ = libraries.get(None)                             # another visit clears unused ones
+    assert alice not in libraries and bob in libraries
+    new_name, new_store, expired = libraries.get(alice)
+    assert expired and new_name != alice and not new_store.list_documents()
